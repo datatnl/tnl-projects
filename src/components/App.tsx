@@ -1,10 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ApiError, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const UNSET = "unset";
+
+/** The two layouts of the first screen. Same projects, same drag and drop, different shape. */
+type View = "stacked" | "kanban";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "stacked", label: "Stacked" },
+  { key: "kanban", label: "Kanban" },
+];
+/** Which layout this browser last used. A screen preference, not project data. */
+const VIEW_KEY = "tnl-projects:view";
+
+/**
+ * The stacked layout's grid, in whole pixels. Every band uses the same numbers, so
+ * the lines between projects fall in exactly the same place from band to band.
+ * Keep the two minimums and the 701px in step with globals.css.
+ */
+interface StackGrid {
+  perRow: number;
+  cellW: number;
+  gutter: number;
+}
+const CELL_MIN = 180;
+const GUTTER_MIN = 132;
+const WIDE_QUERY = "(min-width: 701px)";
+
+function stackGridFor(boardWidth: number): StackGrid {
+  const inner = Math.floor(boardWidth) - 2; // a band's width, less its two borders
+  const perRow = Math.max(1, Math.floor((inner - GUTTER_MIN) / CELL_MIN));
+  const cellW = Math.floor((inner - GUTTER_MIN) / perRow);
+  // The status column takes up the few pixels left over, so every project is a whole number wide.
+  return { perRow, cellW, gutter: inner - perRow * cellW };
+}
+
+/** Marks the projects on the right edge and bottom row of a band, which carry no outer line. */
+function edgeClass(i: number, count: number, grid: StackGrid | null) {
+  if (!grid) return "";
+  const rowEnd = (i + 1) % grid.perRow === 0;
+  const lastRow = Math.floor(i / grid.perRow) === Math.floor((count - 1) / grid.perRow);
+  return `${rowEnd ? " is-row-end" : ""}${lastRow ? " is-last-row" : ""}`;
+}
 /** Below this width the detail cannot sit beside the board, so it opens as a full screen. Keep in step with globals.css. */
 const SHEET_QUERY = "(max-width: 1099px)";
 
@@ -45,6 +84,9 @@ export default function App() {
   const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, number>>({});
+  const [view, setView] = useState<View>("stacked");
+  const [boardEl, setBoardEl] = useState<HTMLElement | null>(null);
+  const [grid, setGrid] = useState<StackGrid | null>(null);
 
   const dataRef = useRef<Payload | null>(null);
   const loadedAt = useRef(0);
@@ -92,6 +134,44 @@ export default function App() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Come back to the layout this browser used last. Storage can be blocked, so both ends are guarded.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_KEY);
+      if (saved === "kanban" || saved === "stacked") setView(saved);
+    } catch {
+      /* no storage: the default layout stands */
+    }
+  }, []);
+  // Work out the stacked grid from the room there is, and again whenever that changes.
+  useLayoutEffect(() => {
+    if (!boardEl || view !== "stacked") {
+      setGrid(null);
+      return;
+    }
+    const measure = () => {
+      if (!window.matchMedia(WIDE_QUERY).matches) {
+        setGrid(null);
+        return;
+      }
+      const next = stackGridFor(boardEl.clientWidth);
+      setGrid((cur) => (cur && cur.perRow === next.perRow && cur.cellW === next.cellW && cur.gutter === next.gutter ? cur : next));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(boardEl);
+    return () => watcher.disconnect();
+  }, [boardEl, view]);
+
+  const chooseView = useCallback((next: View) => {
+    setView(next);
+    try {
+      window.localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* no storage: the choice lasts until the page is reloaded */
+    }
+  }, []);
 
   // Coming back to the tab after a minute picks up changes made in Productive.
   useEffect(() => {
@@ -208,11 +288,12 @@ export default function App() {
       key: b.key,
       label: b.label,
       quiet: Boolean(b.quiet),
+      tone: b.tone || "none",
       moveSets: b.moveSets as Value,
       rows: rows.filter((r) => r.bucket === b.key),
     }));
     const unset = rows.filter((r) => r.bucket === UNSET);
-    if (unset.length) out.push({ key: UNSET, label: glance.unsetLabel, quiet: false, moveSets: null, rows: unset });
+    if (unset.length) out.push({ key: UNSET, label: glance.unsetLabel, quiet: false, tone: "none", moveSets: null, rows: unset });
     return out;
   }, [data, glance]);
 
@@ -223,6 +304,13 @@ export default function App() {
     <>
       <header className="bar">
         <span className="bar-title">TNL projects</span>
+        <div className="views" role="group" aria-label="Layout">
+          {VIEWS.map((v) => (
+            <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
         <span className="bar-stamp" aria-live="polite">
           {savingCount > 0
             ? "Saving to Productive"
@@ -242,7 +330,7 @@ export default function App() {
 
       <div className={`shell${selectedProject ? " has-selection" : ""}`}>
         <main className="main">
-          {!data && loading && <Skeleton />}
+          {!data && loading && <Skeleton view={view} grid={grid} boardRef={setBoardEl} />}
 
           {!data && !loading && error && (
             <section className="panel">
@@ -258,11 +346,16 @@ export default function App() {
 
           {data && glance && (
             <>
-              <section className="board" aria-label="Projects by status" style={{ "--cols": groups.length } as React.CSSProperties}>
+              <section
+                ref={setBoardEl}
+                className={`board view-${view}${grid ? " is-measured" : ""}`}
+                aria-label="Projects by status"
+                style={boardStyle(groups.length, grid)}
+              >
                 {groups.map((g) => (
                   <div
                     key={g.key}
-                    className={`col${over === g.key ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
+                    className={`col tone-${g.tone}${over === g.key ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
                     onDragOver={(e) => {
                       e.preventDefault();
                       if (over !== g.key) setOver(g.key);
@@ -286,14 +379,14 @@ export default function App() {
                       <span className="count">{g.rows.length}</span>
                     </div>
                     <div className="col-body">
-                      {g.rows.map(({ p, flagged }) => (
+                      {g.rows.map(({ p, flagged }, i) => (
                         <div
                           key={p.id}
                           role="button"
                           tabIndex={0}
                           draggable
                           aria-pressed={selected === p.id}
-                          className={`cell${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}${dragging === p.id ? " is-dragging" : ""}`}
+                          className={`cell${edgeClass(i, g.rows.length, grid)}${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}${dragging === p.id ? " is-dragging" : ""}`}
                           title={p.client === p.sub ? p.client : `${p.client}, ${p.sub}`}
                           onClick={(e) => select(p.id, e.currentTarget)}
                           onKeyDown={(e) => {
@@ -328,7 +421,7 @@ export default function App() {
                 <span className="dot" aria-hidden="true" />
                 <span>
                   {glance.attention.label} in Productive.{" "}
-                  <span className="hint-drag">Drag a project to another column to change its status. Click one to see its detail.</span>
+                  <span className="hint-drag">Drag a project into another status to move it. Click one to see its detail.</span>
                   <span className="hint-tap">Tap a project to see its detail and change its status.</span>
                 </span>
               </p>
@@ -370,17 +463,30 @@ function titleFor(e: ApiError) {
   return "Projects could not be loaded";
 }
 
-function Skeleton() {
+function boardStyle(groupCount: number, grid: StackGrid | null) {
+  return {
+    "--cols": groupCount,
+    ...(grid ? { "--per-row": grid.perRow, "--cell-w": `${grid.cellW}px`, "--gutter": `${grid.gutter}px` } : {}),
+  } as React.CSSProperties;
+}
+
+function Skeleton({ view, grid, boardRef }: { view: View; grid: StackGrid | null; boardRef: (el: HTMLElement | null) => void }) {
   return (
-    <section className="board" aria-busy="true" aria-label="Loading projects" style={{ "--cols": 4 } as React.CSSProperties}>
+    <section
+      ref={boardRef}
+      className={`board view-${view}${grid ? " is-measured" : ""}`}
+      aria-busy="true"
+      aria-label="Loading projects"
+      style={boardStyle(4, grid)}
+    >
       {[6, 3, 9, 5].map((n, i) => (
-        <div className="col" key={i}>
+        <div className="col tone-none" key={i}>
           <div className="col-head">
             <span className="sk sk-head" />
           </div>
           <div className="col-body">
             {Array.from({ length: n }).map((_, j) => (
-              <div className="cell is-skeleton" key={j}>
+              <div className={`cell is-skeleton${edgeClass(j, n, grid)}`} key={j}>
                 <span className="sk sk-line" style={{ width: `${48 + ((i * 37 + j * 53) % 40)}%` }} />
               </div>
             ))}

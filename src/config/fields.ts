@@ -4,7 +4,7 @@
  * To add a field to the app:
  *   1. Create the custom field on Projects in Productive (Settings > Custom fields).
  *   2. Add one entry to FIELDS below with its Productive id.
- * It then shows in the project panel, and is editable if `editable` is true.
+ * It then shows in the sidebar, and is editable if `editable` is true.
  * Nothing else stores data: every value is read from and written to Productive.
  */
 
@@ -96,6 +96,11 @@ export interface Bucket {
   moveSets: string;
   /** Shown muted, for buckets that need no attention. */
   quiet?: boolean;
+  /**
+   * The group's soft colour. The name of a `--tone-*` colour at the top of
+   * src/app/globals.css: green, amber, violet or slate. Left out, the group is plain.
+   */
+  tone?: "green" | "amber" | "violet" | "slate";
 }
 
 /**
@@ -116,10 +121,11 @@ export const GLANCE: {
       label: "Active",
       options: ["514200", "514201", "514202", "515812"],
       moveSets: "514201",
+      tone: "green",
     },
-    { key: "waiting", label: "Waiting", options: ["514203"], moveSets: "514203" },
-    { key: "sales", label: "Sales", options: ["514930"], moveSets: "514930" },
-    { key: "done", label: "Done", options: ["514934"], moveSets: "514934", quiet: true },
+    { key: "waiting", label: "Waiting", options: ["514203"], moveSets: "514203", tone: "amber" },
+    { key: "sales", label: "Sales", options: ["514930"], moveSets: "514930", tone: "violet" },
+    { key: "done", label: "Done", options: ["514934"], moveSets: "514934", quiet: true, tone: "slate" },
   ],
   unsetLabel: "Not set",
   /** A project shows the red dot when this field holds one of these options. */

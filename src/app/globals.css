@@ -1,6 +1,8 @@
-/* Plan: a slim bar, then two panes. Left: one column per status, every project the
-   same size. Right: a sidebar that always shows the picked project's detail.
-   Dark only. Cyan accent. Red is kept for the attention dot and overdue dates. */
+/* Plan: a slim bar, then two panes. Left: the projects grouped by status, every
+   project the same size, in one of two layouts (stacked or kanban). Right: a sidebar
+   that always shows the picked project's detail.
+   Dark only. Cyan accent for what is picked or focused. Each status has a soft tone.
+   Red is kept for the attention dot and overdue dates. */
 :root {
   --ground: #0b0f17;
   --surface: #121823;
@@ -14,6 +16,11 @@
   --accent-soft: #10303c;
   --crit: #f2848f;
   --warn: #e2b263;
+  /* One soft colour per status group. Named in src/config/fields.ts, mixed in at low strength below. */
+  --tone-green: #5fd093;
+  --tone-amber: #e0b060;
+  --tone-violet: #a898f0;
+  --tone-slate: #7f9bc0;
   --bar-h: 48px;
   --row-h: 48px;
   --side-w: 380px;
@@ -79,6 +86,33 @@ a {
   white-space: nowrap;
   flex: none;
 }
+/* The layout switch */
+.views {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-left: 12px;
+  padding: 2px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+}
+.views button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.views button:hover {
+  color: var(--ink);
+}
+.views button[aria-pressed="true"] {
+  background: var(--sunk);
+  color: var(--ink);
+}
 .bar-stamp {
   flex: 1;
   min-width: 0;
@@ -128,19 +162,34 @@ a {
   border-left: 1px solid var(--line);
 }
 
-/* The board: one column per status, every project the same size */
+/* The board. Both layouts are built from the same parts: a group per status (.col),
+   its heading (.col-head) and its projects (.col-body > .cell). A project is the
+   same size wherever it sits. On a phone both layouts are one list of groups. */
 .board {
   display: grid;
-  grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  align-items: stretch;
 }
 .col {
+  --tone: var(--ink-3);
+  --rule: color-mix(in srgb, var(--tone) 14%, var(--line));
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tone) 5%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--line));
   border-radius: 8px;
   overflow: hidden;
+}
+.tone-green {
+  --tone: var(--tone-green);
+}
+.tone-amber {
+  --tone: var(--tone-amber);
+}
+.tone-violet {
+  --tone: var(--tone-violet);
+}
+.tone-slate {
+  --tone: var(--tone-slate);
 }
 .col.is-over {
   border-color: var(--accent);
@@ -153,7 +202,8 @@ a {
   gap: 8px;
   height: 40px;
   padding: 10px 12px 0;
-  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+  border-bottom: 1px solid var(--rule);
 }
 .col-head h2 {
   margin: 0;
@@ -161,6 +211,67 @@ a {
   font-weight: 600;
   font-size: 15px;
   letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--tone) 55%, var(--ink));
+}
+.col-head .count {
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+}
+/* Every column ends with a short blank foot, so the line under its last project
+   never sits against the column's own border. */
+.col {
+  padding-bottom: 10px;
+}
+
+@media (min-width: 701px) {
+  /* Kanban: one column per status, side by side, all the same height. */
+  .view-kanban {
+    grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
+    align-items: stretch;
+  }
+
+  /* Stacked: statuses run top to bottom. Each is a full-width band with its name in a
+     left-hand column and its projects in a grid whose lines match from band to band. */
+  .view-stacked {
+    gap: 10px;
+  }
+  .view-stacked .col {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  .view-stacked .col-head {
+    /* The name lines up with the middle of the first row of projects, and the
+       heading is never taller than one row, so a one-row band is exactly one row. */
+    height: auto;
+    padding: 13px 12px 0;
+    border-bottom: 0;
+    border-right: 1px solid var(--rule);
+  }
+  .view-stacked .col-body {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    align-content: start;
+  }
+  .view-stacked .cell,
+  .view-stacked .cell-empty {
+    border-right: 1px solid var(--rule);
+  }
+  /* Once the room has been measured (App.tsx), the grid is set in whole pixels: the
+     same number of projects per row, the same width for each, in every band. */
+  .view-stacked.is-measured .col {
+    grid-template-columns: var(--gutter) minmax(0, 1fr);
+  }
+  .view-stacked.is-measured .col-body {
+    grid-template-columns: repeat(var(--per-row), var(--cell-w));
+  }
+  /* A band's own border is the outer line, so projects on its right edge and bottom row draw none. */
+  .view-stacked .cell.is-row-end {
+    border-right: 0;
+  }
+  .view-stacked .cell.is-last-row,
+  .view-stacked .cell-empty {
+    border-bottom: 0;
+  }
 }
 .count {
   font-family: var(--f-mono);
@@ -174,12 +285,12 @@ a {
   gap: 8px;
   height: var(--row-h);
   padding: 0 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--rule);
   cursor: pointer;
   user-select: none;
 }
 .cell:hover {
-  background: var(--sunk);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .cell:focus-visible {
   outline-offset: -2px;
@@ -559,15 +670,15 @@ a {
   .side-back {
     display: block;
   }
-  .board {
+  .view-kanban {
     overflow-x: auto;
   }
 }
 
-/* Phone: the status columns stack. */
+/* Phone: both layouts are the same list of groups, so the switch is hidden. */
 @media (max-width: 700px) {
-  .board {
-    grid-template-columns: minmax(0, 1fr);
+  .views {
+    display: none;
   }
   .bar {
     padding: 0 12px;

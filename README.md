@@ -4,8 +4,10 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 
 ## How it works
 
-- **No database.** The app reads Productive's API on every load and writes every change back to it.
-- **The first screen** has one column per status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is the same size and shows its client and project name. Drag a project to another column to change its status. A red dot marks a project flagged Needs Attention!.
+- **No database.** The app reads Productive's API on every load and writes every change back to it. The only thing kept in the browser is which layout was last used.
+- **The first screen** groups active projects by status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is the same size and shows its client and project name. Drag a project into another status to change it. A red dot marks a project flagged Needs Attention!.
+- **Two layouts**, switched from the top bar. Stacked runs the statuses top to bottom, each a full-width band with its projects in a grid. Kanban puts the statuses side by side as columns. The browser remembers the last one used. On a phone both are the same single list.
+- **Each status has a soft colour**, set by `tone` in `GLANCE` and the `--tone-*` colours in `src/app/globals.css`.
 - **The sidebar** on the right always shows the picked project: its fields, which can be edited, and its open tasks. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
 - **Dark only.** The colours are the tokens at the top of `src/app/globals.css`.
 - **Sign-in** is one password. The session cookie is signed, and every API route checks it.
@@ -17,7 +19,7 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 
 It then appears in the sidebar. Option lists for select fields are read from Productive, so adding or renaming an option needs no code change.
 
-To change the first screen's columns, edit `GLANCE` in the same file. Each column lists the option ids that belong in it and the option written when a project is dragged there.
+To change the first screen's groups, edit `GLANCE` in the same file. Each group lists the option ids that belong in it, the option written when a project is dragged there, and its colour.
 
 ## Settings (Vercel environment variables)
 
