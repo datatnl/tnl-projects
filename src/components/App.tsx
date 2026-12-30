@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ApiError, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ApiError, DocBlock, DocsPayload, DonePayload, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const UNSET = "unset";
@@ -18,6 +18,8 @@ const VIEW_KEY = "tnl-projects:view";
 const COLLAPSED_KEY = "tnl-projects:collapsed";
 /** Which sections this browser shows with the flagged projects first. A way of looking, so also a screen preference. */
 const ATTENTION_FIRST_KEY = "tnl-projects:attention-first";
+/** Which sections of the right panel this browser has closed. A screen preference only. */
+const PANEL_CLOSED_KEY = "tnl-projects:panel-closed";
 /** How wide this browser has made the detail panel. Keep the default and limits in step with globals.css. */
 const SIDE_KEY = "tnl-projects:side-width";
 const SIDE_DEFAULT = 380;
@@ -759,7 +761,7 @@ export default function App() {
                 <span className="dot" aria-hidden="true" />
                 <span>
                   {glance.attention.label} in Productive.{" "}
-                  <span className="hint-drag">Click the dot at the end of a row to set or clear it. Drag a project to change its place or its status.</span>
+                  <span className="hint-drag">Click the dot on a row to set or clear it. Drag a project to change its place or its status.</span>
                   <span className="hint-tap">Tap the dot at the end of a row to set or clear it. Tap a project to see its detail.</span>
                 </span>
               </p>
@@ -910,6 +912,9 @@ function Detail({
     };
   }, [project.id]);
 
+  const docs = usePanelData<DocsPayload>(`/api/projects/${project.id}/docs`);
+  const done = usePanelData<DonePayload>(`/api/projects/${project.id}/done`);
+
   const last = ago(project.lastActivityAt);
   const overdue = tasks ? tasks.filter((t) => t.due && t.due < today).length : 0;
 
@@ -953,16 +958,43 @@ function Detail({
         </section>
       )}
 
-      <section className="tasks" aria-label="Open tasks">
-        <h3>
-          Open tasks
-          {tasks && (
+      {/* Docs named in src/config/panel.ts, read from this project in Productive. */}
+      {docs.data?.docs.map((d) => (
+        <PanelSection
+          key={d.key}
+          id={`doc-${d.key}`}
+          className="doc"
+          title={d.label}
+          aside={
+            <>
+              {d.editedAt && <span className="count">edited {ago(d.editedAt)?.date}</span>}
+              <a className="doc-open" href={d.url} target="_blank" rel="noopener noreferrer">
+                Open doc
+              </a>
+            </>
+          }
+        >
+          {d.blocks.length ? <DocBody blocks={d.blocks} /> : <p className="muted">This doc is empty.</p>}
+        </PanelSection>
+      ))}
+      {docs.error && <p className="muted doc-note">Docs could not be loaded. {docs.error}</p>}
+      {docs.data && docs.data.docs.length === 0 && (
+        <p className="muted doc-note">No {docs.data.lookedFor.join(" or ")} doc in this project yet.</p>
+      )}
+
+      <PanelSection
+        id="tasks"
+        className="tasks"
+        title="Open tasks"
+        aside={
+          tasks ? (
             <span className="count">
               {tasks.length}
               {overdue ? <span className="late">, {overdue} overdue</span> : null}
             </span>
-          )}
-        </h3>
+          ) : null
+        }
+      >
         {!tasks && !taskError && <p className="muted">Loading tasks from Productive.</p>}
         {taskError && <p className="muted">{taskError}</p>}
         {tasks && tasks.length === 0 && <p className="muted">No open tasks.</p>}
@@ -979,7 +1011,147 @@ function Detail({
             ))}
           </ul>
         )}
-      </section>
+      </PanelSection>
+
+      <PanelSection
+        id="done"
+        className="done"
+        title="Recently done"
+        aside={done.data && done.data.done.length > 0 ? <span className="count">last {done.data.done.length} closed</span> : null}
+      >
+        {!done.data && !done.error && <p className="muted">Loading from Productive.</p>}
+        {done.error && <p className="muted">Closed tasks could not be loaded. {done.error}</p>}
+        {done.data && done.data.done.length === 0 && <p className="muted">No closed tasks.</p>}
+        {done.data && done.data.done.length > 0 && (
+          <ul>
+            {done.data.done.map((t) => (
+              <li key={t.id}>
+                <span className="due">{t.closedAt ? fmtDay(new Date(t.closedAt)) : "No date"}</span>
+                <a href={t.url} target="_blank" rel="noopener noreferrer">
+                  {t.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PanelSection>
+    </div>
+  );
+}
+
+/** Reads one of the app's own routes for the panel. A signed-out answer sends the browser to sign in. */
+function usePanelData<T>(url: string): { data: T | null; error: string | null } {
+  const [state, setState] = useState<{ url: string; data: T | null; error: string | null }>({ url, data: null, error: null });
+  useEffect(() => {
+    let live = true;
+    fetch(url, { cache: "no-store" })
+      .then(async (res) => {
+        if (res.status === 401) {
+          window.location.assign("/login");
+          return;
+        }
+        const body = await res.json().catch(() => null);
+        if (!live) return;
+        if (res.ok && body) setState({ url, data: body as T, error: null });
+        else setState({ url, data: null, error: body?.message || "Productive did not answer." });
+      })
+      .catch(() => {
+        if (live) setState({ url, data: null, error: "The server could not be reached." });
+      });
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  return state.url === url ? state : { data: null, error: null };
+}
+
+/** Which panel sections are closed. A screen preference, kept in the browser like the layout. */
+function readClosed(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(PANEL_CLOSED_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A section of the panel whose heading opens and closes it, the same way a status does on the board. */
+function PanelSection({
+  id,
+  title,
+  aside,
+  className,
+  children,
+}: {
+  id: string;
+  title: string;
+  aside?: ReactNode;
+  className: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    setOpen(!readClosed().includes(id));
+  }, [id]);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      const closed = readClosed().filter((x) => x !== id);
+      if (!next) closed.push(id);
+      window.localStorage.setItem(PANEL_CLOSED_KEY, JSON.stringify(closed));
+    } catch {
+      /* storage is a convenience only */
+    }
+  };
+  return (
+    <section className={`${className} psec${open ? "" : " is-closed"}`} aria-label={title}>
+      <h3>
+        <button type="button" className="psec-toggle" aria-expanded={open} onClick={toggle}>
+          <svg className="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+            <path d="M4.25 2.5 7.75 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {title}
+        </button>
+        {aside}
+      </h3>
+      {open && children}
+    </section>
+  );
+}
+
+/** A Productive doc, drawn from the blocks the server made of it. */
+function DocBody({ blocks }: { blocks: DocBlock[] }) {
+  return (
+    <div className="doc-body">
+      {blocks.map((b, i) => {
+        const inner = b.spans.map((s, j) => {
+          let node: ReactNode = s.text;
+          if (s.code) node = <code>{node}</code>;
+          if (s.bold) node = <strong>{node}</strong>;
+          if (s.italic) node = <em>{node}</em>;
+          if (s.href)
+            node = (
+              <a href={s.href} target="_blank" rel="noopener noreferrer">
+                {node}
+              </a>
+            );
+          return <Fragment key={j}>{node}</Fragment>;
+        });
+        if (b.kind === "rule") return <hr key={i} />;
+        if (b.kind === "h") return (
+          <h4 key={i} className={`doc-h doc-h${b.level || 2}`}>
+            {inner}
+          </h4>
+        );
+        const depth = Math.min(4, b.depth || 0);
+        const cls = b.kind === "li" ? "doc-li" : b.kind === "quote" ? "doc-quote" : depth ? "doc-more" : undefined;
+        return (
+          <p key={i} className={cls} style={depth > 1 ? { marginLeft: (depth - 1) * 14 } : undefined}>
+            {inner}
+          </p>
+        );
+      })}
     </div>
   );
 }

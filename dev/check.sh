@@ -101,6 +101,39 @@ check "and not told it is signed out (no redirect loop)" "502" "$(code -b "$JAR"
 check "a change says the same" "502" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/101")"
 stop_app
 
+echo "Recently done and the panel docs"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
+login >/dev/null
+check "closed tasks are refused without a session" "401" "$(code "$APP/api/projects/101/done")"
+check "docs are refused without a session" "401" "$(code "$APP/api/projects/101/docs")"
+DONE_JSON="$(curl -s $N -b "$JAR" "$APP/api/projects/101/done")"
+check "closed tasks come newest first" "Send the weekly numbers|Rebuild the purchase tag|Check consent defaults" "$(echo "$DONE_JSON" | python3 -I -c "import json,sys; d=json.load(sys.stdin)['done']; print('|'.join(t['title'] for t in d[:3]))")"
+check "the list stops at 12" "12" "$(echo "$DONE_JSON" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['done']))")"
+check "a project with no closed tasks gives an empty list" "0" "$(curl -s $N -b "$JAR" "$APP/api/projects/102/done" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['done']))")"
+DOCS_JSON="$(curl -s $N -b "$JAR" "$APP/api/projects/101/docs")"
+check "both docs are found by title, in the set order" "status:Status log|email:Email summary" "$(echo "$DOCS_JSON" | python3 -I -c "import json,sys; print('|'.join(d['key']+':'+d['title'] for d in json.load(sys.stdin)['docs']))")"
+check "the newest doc wins when two share a title, and a child page is ignored" "Newest first. Do not rename this doc." "$(echo "$DOCS_JSON" | python3 -I -c "import json,sys; b=json.load(sys.stdin)['docs'][0]['blocks'][0]; print(''.join(s['text'] for s in b['spans']))")"
+check "headings, list items, bold and links come through" "h:2|li:True|https://example.com/plan" "$(echo "$DOCS_JSON" | python3 -I -c "import json,sys; b=json.load(sys.stdin)['docs'][0]['blocks']; li=[x for x in b if x['kind']=='li']; print('h:%s|li:%s|%s' % (b[1].get('level'), li[0]['spans'][0].get('bold'), [s.get('href') for x in li for s in x['spans'] if s.get('href')][0]))")"
+check "three list items, a quoted banner, a rule and an unknown block all come through" "3|1|1|True" "$(echo "$DOCS_JSON" | python3 -I -c "import json,sys; b=json.load(sys.stdin)['docs'][0]['blocks']; k=[x['kind'] for x in b]; print('%d|%d|%d|%s' % (k.count('li'), k.count('quote'), k.count('rule'), any('nobody has seen' in s['text'] for x in b for s in x['spans'])))")"
+check "a link that is not a web address is dropped" "0" "$(echo "$DOCS_JSON" | python3 -I -c "import json,sys; b=json.load(sys.stdin)['docs'][0]['blocks']; print(sum(1 for x in b for s in x['spans'] if 'javascript' in (s.get('href') or '')))")"
+check "a doc body that is not JSON shows as plain paragraphs, and capitals in the title do not matter" "email|2" "$(curl -s $N -b "$JAR" "$APP/api/projects/104/docs" | python3 -I -c "import json,sys; d=json.load(sys.stdin)['docs']; print(d[0]['key']+'|'+str(len(d[0]['blocks'])))")"
+check "a project with neither doc gives none" "0" "$(curl -s $N -b "$JAR" "$APP/api/projects/102/docs" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['docs']))")"
+check "a bad project id is refused" "400" "$(code -b "$JAR" "$APP/api/projects/abc/docs")"
+stop_app
+
+echo "A Productive that refuses the closed-date sort and the doc search"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=plain APP_PASSWORD="$PW"
+login >/dev/null
+check "closed tasks are still newest first" "Send the weekly numbers|12" "$(curl -s $N -b "$JAR" "$APP/api/projects/101/done" | python3 -I -c "import json,sys; d=json.load(sys.stdin)['done']; print(d[0]['title']+'|'+str(len(d)))")"
+check "docs are still found" "status|email" "$(curl -s $N -b "$JAR" "$APP/api/projects/101/docs" | python3 -I -c "import json,sys; print('|'.join(d['key'] for d in json.load(sys.stdin)['docs']))")"
+stop_app
+
+echo "A Productive whose doc search finds nothing"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=deaf APP_PASSWORD="$PW"
+login >/dev/null
+check "docs are found by reading the project's docs instead" "status|email" "$(curl -s $N -b "$JAR" "$APP/api/projects/101/docs" | python3 -I -c "import json,sys; print('|'.join(d['key'] for d in json.load(sys.stdin)['docs']))")"
+stop_app
+
 echo "No token set"
 start_app PRODUCTIVE_API_BASE=$MOCK APP_PASSWORD="$PW"
 login >/dev/null

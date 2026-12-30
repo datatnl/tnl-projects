@@ -228,3 +228,91 @@ export async function listFieldOptions(customFieldId: string): Promise<{ id: str
     .sort((a, b) => Number(a.attributes?.position ?? 0) - Number(b.attributes?.position ?? 0))
     .map((r) => ({ id: String(r.id), label: String(r.attributes?.name || r.id) }));
 }
+
+export interface RawDoneTask {
+  id: string;
+  title: string;
+  closedAt: string | null;
+}
+
+/** Productive turned the request down as badly formed, which is how it answers a sort or filter it does not have. */
+const refused = (e: unknown) => e instanceof ProductiveError && e.code === "productive_error" && e.status >= 400 && e.status < 500;
+const rowsOf = (doc: JsonApiDoc): JsonApiResource[] => (Array.isArray(doc.data) ? doc.data : doc.data ? [doc.data] : []);
+const when = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
+
+/** The most recently closed tasks in one project, newest first. */
+export async function listClosedTasks(projectId: string, limit: number): Promise<RawDoneTask[]> {
+  const base = `/tasks?filter[project_id]=${encodeURIComponent(projectId)}&filter[status]=2`;
+  let rows: JsonApiResource[];
+  try {
+    rows = rowsOf(await request(`${base}&sort=-closed_at&page[number]=1&page[size]=${limit}`));
+  } catch (e) {
+    // If Productive refuses the sort, read the closed tasks and order them here.
+    if (!refused(e)) throw e;
+    rows = (await list(base)).data;
+  }
+  return rows
+    .map((r) => {
+      const a = r.attributes || {};
+      return {
+        id: String(r.id),
+        title: String(a.title || "").trim(),
+        closedAt: typeof a.closed_at === "string" && a.closed_at ? a.closed_at : null,
+      };
+    })
+    .sort((a, b) => when(b.closedAt) - when(a.closedAt))
+    .slice(0, limit);
+}
+
+export interface RawPage {
+  id: string;
+  title: string;
+  editedAt: string | null;
+  body: unknown;
+}
+
+function toPage(r: JsonApiResource): RawPage & { child: boolean } {
+  const a = r.attributes || {};
+  const parent = r.relationships?.parent_page?.data;
+  const edited = a.edited_at ?? a.updated_at;
+  return {
+    id: String(r.id),
+    title: String(a.title || "").trim(),
+    editedAt: typeof edited === "string" && edited ? edited : null,
+    body: a.body,
+    child: Boolean(a.parent_page_id) || Boolean(parent && !Array.isArray(parent)),
+  };
+}
+
+/**
+ * The docs in one project whose title is one of the given titles, in the
+ * order asked for. A title nobody has used gives nothing for that title.
+ * Where two docs share a title, the one edited last is used.
+ */
+export async function findProjectDocs(projectId: string, titles: string[]): Promise<RawPage[]> {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const base = `/pages?filter[project_id]=${encodeURIComponent(projectId)}`;
+  const found = new Map<string, RawPage>();
+  const keep = (rows: JsonApiResource[]) => {
+    for (const r of rows) {
+      const { child, ...page } = toPage(r);
+      const key = norm(page.title);
+      if (child || !titles.some((t) => norm(t) === key)) continue;
+      const have = found.get(key);
+      if (!have || when(page.editedAt) > when(have.editedAt)) found.set(key, page);
+    }
+  };
+  for (const title of titles) {
+    try {
+      // Asking by title keeps the answer small: a project can hold dozens of long docs.
+      keep(rowsOf(await request(`${base}&filter[query]=${encodeURIComponent(title)}&page[number]=1&page[size]=50`)));
+    } catch (e) {
+      if (!refused(e)) throw e;
+    }
+  }
+  // The search is a shortcut, not the authority: how Productive matches a title
+  // search is not documented. If a title is still missing, read every doc in
+  // the project and look again, so a doc that exists is never missed.
+  if (found.size < new Set(titles.map(norm)).size) keep((await list(base)).data);
+  return titles.map((t) => found.get(norm(t))).filter((p): p is RawPage => Boolean(p));
+}

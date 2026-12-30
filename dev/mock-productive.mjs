@@ -89,6 +89,56 @@ const project = (p) => ({
 });
 const company = (id) => ({ id, type: "companies", attributes: { name: COMPANIES[id] } });
 
+// Closed tasks: [id, project id, title, hours ago it was closed]. Project 101 has more than the panel lists.
+const DONE = [
+  ["9101", "101", "Rebuild the purchase tag", 30],
+  ["9102", "101", "Send the weekly numbers", 2],
+  ["9103", "101", "Check consent defaults", 75],
+  ...Array.from({ length: 12 }, (_, i) => [`91${10 + i}`, "101", `Older job ${i + 1}`, 200 + i * 24]),
+  ["9130", "104", "Agree the lead fields", 50],
+];
+const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+// Docs. The body is ProseMirror JSON sent as a string, as Productive sends it.
+const t = (text, ...marks) => ({ type: "text", text, ...(marks.length ? { marks } : {}) });
+const strong = { type: "strong" };
+const para = (...content) => ({ type: "paragraph", content });
+const head = (text, level = 2) => ({ type: "heading", attrs: { level }, content: [t(text)] });
+const pm = (...content) => JSON.stringify({ type: "doc", content });
+const PAGES = [
+  {
+    id: "7001",
+    project: "101",
+    title: "Status log",
+    hours: 5,
+    body: pm(
+      para(t("Newest first. Do not rename this doc.")),
+      head("Where it stands, 30 Dec 2026"),
+      { type: "ul", content: [
+        { type: "li", content: [para(t("Consent.", strong), t(" Live and tested. Waiting on the agency."))] },
+        { type: "li", content: [para(t("Search change.", strong), t(" Early February. See "), t("the plan", { type: "link", attrs: { href: "https://example.com/plan" } }), t("."))] },
+      ] },
+      head("30 Dec 2026"),
+      { type: "bullet_list", content: [{ type: "list_item", content: [para(t("Replied to the client on visits."))] }] },
+      { type: "banner", attrs: { type: "info" }, content: [para(t("A note in a banner."))] },
+      { type: "divider" },
+      { type: "mystery_block", content: [para(t("Text inside a block type nobody has seen."))] },
+      para(t("Bad link", { type: "link", attrs: { href: "javascript:alert(1)" } })),
+    ),
+  },
+  { id: "7002", project: "101", title: "Email summary", hours: 6, body: pm(head("Consent audit"), { type: "ul", content: [{ type: "li", content: [para(t("Messages:", strong), t(" 50. Waiting on the agency."))] }] }) },
+  { id: "7003", project: "101", title: "Status log", hours: 900, body: pm(para(t("An older doc with the same title."))) },
+  { id: "7004", project: "101", title: "Kickoff notes", hours: 40, body: pm(para(t("Notes that mention the status log."))) },
+  { id: "7005", project: "101", title: "Status log", hours: 1, parent: "7004", body: pm(para(t("A child page with the same title."))) },
+  { id: "7006", project: "104", title: "email summary", hours: 3, body: "Plain text, not JSON.\nSecond line." },
+];
+const page = (p) => ({
+  id: p.id,
+  type: "pages",
+  attributes: { title: p.title, body: p.body, edited_at: hoursAgo(p.hours), parent_page_id: p.parent ? Number(p.parent) : null },
+  relationships: { parent_page: { data: p.parent ? { type: "pages", id: p.parent } : null } },
+});
+
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/vnd.api+json" });
   res.end(JSON.stringify(body));
@@ -126,6 +176,26 @@ http
         p.last = new Date().toISOString();
         return send(res, 200, { data: project(p) });
       }
+    }
+    // A token of "plain" stands for a Productive that refuses the closed-date sort and the doc search.
+    const plain = req.headers["x-auth-token"] === "plain";
+    if (req.method === "GET" && path === "/tasks" && q.get("filter[status]") === "2") {
+      const sort = q.get("sort") || "";
+      if (plain && sort.includes("closed_at")) return send(res, 400, { errors: [{ status: "400", title: "Bad request", detail: "closed_at is not a sortable field" }] });
+      let rows = DONE.filter((d) => d[1] === q.get("filter[project_id]"));
+      // Without a sort the order is no use to anyone, as with a real list.
+      rows = sort === "-closed_at" ? [...rows].sort((a, b) => a[3] - b[3]) : [...rows].reverse();
+      rows = rows.slice(0, Number(q.get("page[size]") || 200));
+      return send(res, 200, { data: rows.map(([id, , title, h]) => ({ id, type: "tasks", attributes: { title, closed: true, closed_at: hoursAgo(h) } })), meta });
+    }
+    if (req.method === "GET" && path === "/pages") {
+      const query = q.get("filter[query]");
+      // A token of "deaf" stands for a Productive whose search finds nothing.
+      if (req.headers["x-auth-token"] === "deaf" && query !== null) return send(res, 200, { data: [], meta });
+      if (plain && query !== null) return send(res, 400, { errors: [{ status: "400", title: "Bad request", detail: "query is not a filter" }] });
+      let rows = PAGES.filter((p) => p.project === q.get("filter[project_id]"));
+      if (query) rows = rows.filter((p) => query.toLowerCase().split(/\s+/).every((w) => p.title.toLowerCase().includes(w)));
+      return send(res, 200, { data: rows.map(page), meta });
     }
     if (req.method === "GET" && path === "/tasks") {
       const pid = q.get("filter[project_id]");

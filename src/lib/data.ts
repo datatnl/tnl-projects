@@ -5,6 +5,8 @@ import { FIELDS, GLANCE, PRODUCTIVE_APP_URL, type FieldDef, type FieldOption } f
 import { COOKIE, verifySession } from "@/lib/session";
 import {
   ProductiveError,
+  findProjectDocs,
+  listClosedTasks,
   listFieldOptions,
   listOpenTasks,
   listProjects,
@@ -12,7 +14,9 @@ import {
   type RawProject,
 } from "@/lib/productive";
 import { cookies } from "next/headers";
-import type { FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import type { DocsPayload, DonePayload, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import { DONE_LIMIT, PANEL_DOCS } from "@/config/panel";
+import { parseDocBody } from "@/lib/docbody";
 
 export async function hasSession(): Promise<boolean> {
   const store = await cookies();
@@ -121,6 +125,38 @@ export async function loadTasks(projectId: string): Promise<TasksPayload> {
       return a.due ? -1 : b.due ? 1 : 0;
     });
   return { tasks };
+}
+
+/** The most recently closed tasks in one project, newest first. */
+export async function loadDone(projectId: string): Promise<DonePayload> {
+  const raw = await listClosedTasks(projectId, DONE_LIMIT);
+  return {
+    done: raw.map((t) => ({ id: t.id, title: t.title, closedAt: t.closedAt, url: `${PRODUCTIVE_APP_URL}/go/tasks/${t.id}` })),
+    limit: DONE_LIMIT,
+  };
+}
+
+/** The docs the right panel shows for one project, as blocks ready to draw. */
+export async function loadDocs(projectId: string): Promise<DocsPayload> {
+  const pages = await findProjectDocs(
+    projectId,
+    PANEL_DOCS.map((d) => d.title),
+  );
+  const docs = PANEL_DOCS.flatMap((def) => {
+    const page = pages.find((p) => p.title.trim().toLowerCase() === def.title.trim().toLowerCase());
+    if (!page) return [];
+    return [
+      {
+        key: def.key,
+        label: def.label,
+        title: page.title,
+        editedAt: page.editedAt,
+        url: `${PRODUCTIVE_APP_URL}/go/pages/${page.id}`,
+        blocks: parseDocBody(page.body),
+      },
+    ];
+  });
+  return { docs, lookedFor: PANEL_DOCS.map((d) => d.title) };
 }
 
 /** Checks a value sent by the browser against the field's definition. */

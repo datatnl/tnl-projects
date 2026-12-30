@@ -57,3 +57,47 @@ export interface ApiError {
   error: string;
   message: string;
 }
+
+export interface DoneRow {
+  id: string;
+  title: string;
+  /** When the task was closed, as Productive gives it. */
+  closedAt: string | null;
+  url: string;
+}
+
+export interface DonePayload {
+  done: DoneRow[];
+  /** How many the list is cut at. */
+  limit: number;
+}
+
+export interface DocSpan {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  code?: boolean;
+  href?: string;
+}
+
+export interface DocBlock {
+  kind: "h" | "p" | "li" | "quote" | "rule";
+  level?: number;
+  depth?: number;
+  spans: DocSpan[];
+}
+
+export interface DocView {
+  key: string;
+  label: string;
+  title: string;
+  editedAt: string | null;
+  url: string;
+  blocks: DocBlock[];
+}
+
+export interface DocsPayload {
+  docs: DocView[];
+  /** The titles looked for, so the panel can say what is missing. */
+  lookedFor: string[];
+}

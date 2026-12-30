@@ -6,20 +6,28 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 
 - **No database.** The app reads Productive's API on every load and writes every change back to it. The only things kept in the browser are screen preferences: which layout was last used, which sections are collapsed, which are sorted red dots first, and how wide the right panel is.
 - **The first screen** groups active projects by status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is one row showing its client and project name.
-- **The dot** at the right-hand end of every row says whether the project needs attention. Red means it does. A faint dotted ring means it does not. Clicking it switches it. On writes Needs Attention! to the Project Flag field in Productive, and off clears that field.
+- **The dot** in every row says whether the project needs attention. It is the first column in Stacked and the right-hand end in Kanban. Red means it does. A faint dotted ring means it does not. Clicking it switches it. On writes Needs Attention! to the Project Flag field in Productive, and off clears that field.
 - **Dragging** a project moves it. Dropped in another status, its Project Status changes. Dropped between two projects, it takes that place, and the place is saved in Productive's Board order field. A group nobody has arranged is in alphabetical order. With the keyboard, Alt and the up or down arrow moves the focused project one place.
 - **Two layouts**, switched from the top bar. Stacked runs the statuses top to bottom, each a full-width band with one project per full-width row. Kanban puts the statuses side by side as columns. The browser remembers the last one used. On a phone both are the same single list.
 - **Sections collapse.** Clicking a status name collapses that section to its heading, in either layout, and clicking again opens it. In Kanban a collapsed column becomes a narrow strip. A project can still be dropped on a collapsed section: it takes that status with no chosen place. The browser remembers which sections are collapsed, and both layouts share the one set.
 - **Red dots first.** Each section has a small control beside its count (a dot with an up arrow) that shows its flagged projects at the top. It is a way of looking at the section and saves nothing: each part keeps the saved order, and turning it off shows that order again. While it is on, a project can be dragged among its own kind only, flagged with flagged and the rest with the rest. The browser remembers which sections are sorted.
 - **The right panel's width** changes by dragging its left edge, between 300 and 800 pixels, always leaving the board 480. Double-click the edge to go back to 380. The browser remembers the width.
 - **Each status has a soft colour**, set by `tone` in `GLANCE` and the `--tone-*` colours in `src/app/globals.css`.
-- **The right panel** always shows the picked project: when it was last active, a link to it in Productive, and its open tasks. It has no fields to edit. Andrew took that box off on 30 December 2026 because he was not using it, and wants the panel to hold things worth reading, such as a latest status and email summaries. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
+- **The right panel** always shows the picked project: when it was last active, a link to it in Productive, its Status log and Email summary docs if the project has them, its open tasks, and its last 12 closed tasks. Each section closes and opens from its heading. It has no fields to edit. Andrew took that box off on 30 December 2026 because he was not using it, and wants the panel to hold things worth reading, such as a latest status and email summaries. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
 - **Dark only.** The colours are the tokens at the top of `src/app/globals.css`.
 - **Sign-in** is one password. The session cookie is signed, and every API route checks it.
 
 ## How the order is kept
 
 Board order is a number field on Projects in Productive (custom field `434631`). A lower number sits higher. Places are handed out 1,024 apart, so dropping a project between two others usually saves one number, the one halfway between. The first time a group is rearranged, every project in it is given a number, which is one save per project. A project with no number sits after the numbered ones, by name. Changing a status from the sidebar, or dropping a project on a collapsed section, clears the number, so the project goes after the numbered ones in its new group.
+
+## Docs in the right panel
+
+The panel shows two docs from the picked project in Productive, found by title: `Status log` (shown as Latest status) and `Email summary`. They are listed in `src/config/panel.ts`, and adding an entry there shows another doc. The app only reads them. They are written in Productive, by hand or by Claude's end-of-day run, and a project without them shows a one-line note.
+
+Renaming a doc in Productive hides it from the panel. Where two docs in a project share a title, the one edited last is shown.
+
+Productive sends a doc's body as ProseMirror JSON. `src/lib/docbody.ts` turns that into headings, paragraphs and bullets, and shows a block type it does not know as plain text.
 
 ## Adding a field
 
