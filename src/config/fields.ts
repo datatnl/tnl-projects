@@ -1,0 +1,130 @@
+/**
+ * The one place that says which Productive fields this app knows about.
+ *
+ * To add a field to the app:
+ *   1. Create the custom field on Projects in Productive (Settings > Custom fields).
+ *   2. Add one entry to FIELDS below with its Productive id.
+ * It then shows in the project panel, and is editable if `editable` is true.
+ * Nothing else stores data: every value is read from and written to Productive.
+ */
+
+export type FieldType = "select" | "text" | "date" | "number";
+
+export interface FieldOption {
+  id: string;
+  label: string;
+}
+
+export interface FieldDef {
+  /** Name used inside this app. */
+  key: string;
+  /** The custom field's id in Productive. */
+  productiveId: string;
+  label: string;
+  type: FieldType;
+  editable: boolean;
+  /**
+   * Select fields only. Used when Productive can't be asked for the live
+   * option list, so the screen still has labels. The live list wins.
+   */
+  fallbackOptions?: FieldOption[];
+}
+
+export const FIELDS: FieldDef[] = [
+  {
+    key: "status",
+    productiveId: "290673",
+    label: "Project Status",
+    type: "select",
+    editable: true,
+    fallbackOptions: [
+      { id: "514200", label: "Priority" },
+      { id: "514201", label: "Active" },
+      { id: "514202", label: "Regular" },
+      { id: "514203", label: "Wait" },
+      { id: "514930", label: "Sales" },
+      { id: "514934", label: "Closed/Done" },
+      { id: "515812", label: "Internal" },
+    ],
+  },
+  {
+    key: "flag",
+    productiveId: "292049",
+    label: "Project Flag",
+    type: "select",
+    editable: true,
+    fallbackOptions: [
+      { id: "515567", label: "Needs Attention!" },
+      { id: "515568", label: "WC/Holding" },
+      { id: "515569", label: "Underway" },
+      { id: "515570", label: "Completed" },
+      { id: "557156", label: "Lost / Cancelled" },
+    ],
+  },
+  {
+    key: "funded",
+    productiveId: "292050",
+    label: "Funded",
+    type: "select",
+    editable: true,
+    fallbackOptions: [
+      { id: "515571", label: "Not yet proposed" },
+      { id: "515572", label: "Pending" },
+      { id: "515573", label: "Funded" },
+      { id: "516984", label: "Overflow" },
+    ],
+  },
+  {
+    key: "engagement",
+    productiveId: "292165",
+    label: "Engagement Type",
+    type: "select",
+    editable: true,
+    fallbackOptions: [
+      { id: "515689", label: "Fixed" },
+      { id: "515690", label: "Ongoing" },
+    ],
+  },
+];
+
+export interface Bucket {
+  key: string;
+  label: string;
+  /** Option ids of the glance field that fall in this bucket. */
+  options: string[];
+  /** The option written to Productive when a project is dragged here. */
+  moveSets: string;
+  /** Shown muted, for buckets that need no attention. */
+  quiet?: boolean;
+}
+
+/**
+ * The first screen. It groups every active project by one field.
+ * Today that is Project Status: Priority, Active, Regular and Internal all
+ * read as Active; Wait reads as Waiting.
+ */
+export const GLANCE: {
+  field: string;
+  buckets: Bucket[];
+  unsetLabel: string;
+  attention: { field: string; options: string[]; label: string };
+} = {
+  field: "status",
+  buckets: [
+    {
+      key: "active",
+      label: "Active",
+      options: ["514200", "514201", "514202", "515812"],
+      moveSets: "514201",
+    },
+    { key: "waiting", label: "Waiting", options: ["514203"], moveSets: "514203" },
+    { key: "sales", label: "Sales", options: ["514930"], moveSets: "514930" },
+    { key: "done", label: "Done", options: ["514934"], moveSets: "514934", quiet: true },
+  ],
+  unsetLabel: "Not set",
+  /** A project shows the red dot when this field holds one of these options. */
+  attention: { field: "flag", options: ["515567"], label: "Needs Attention!" },
+};
+
+/** Where "Open in Productive" links point. */
+export const PRODUCTIVE_APP_URL = "https://app.productive.io/58484-tell-no-lies";

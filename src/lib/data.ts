@@ -1,0 +1,143 @@
+/**
+ * Shapes Productive's records into what the screens use. Server only.
+ */
+import { FIELDS, GLANCE, PRODUCTIVE_APP_URL, type FieldDef, type FieldOption } from "@/config/fields";
+import { COOKIE, verifySession } from "@/lib/session";
+import {
+  ProductiveError,
+  listFieldOptions,
+  listOpenTasks,
+  listProjects,
+  type CustomFields,
+  type RawProject,
+} from "@/lib/productive";
+import { cookies } from "next/headers";
+import type { FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+
+export async function hasSession(): Promise<boolean> {
+  const store = await cookies();
+  return verifySession(store.get(COOKIE)?.value);
+}
+
+export function errorResponse(e: unknown): Response {
+  if (e instanceof ProductiveError) {
+    // 401 from this app means "signed out of the app" and sends the browser to the
+    // sign-in page. A token Productive refuses is a different problem, so it must
+    // not reuse that status, or the browser loops between the two pages.
+    const upstreamAuth = e.status === 401 || e.status === 403;
+    const status = upstreamAuth ? 502 : e.status >= 400 && e.status < 600 ? e.status : 502;
+    return Response.json({ error: e.code, message: e.message }, { status });
+  }
+  console.error(e);
+  return Response.json({ error: "server_error", message: "Something went wrong on the server." }, { status: 500 });
+}
+
+export function signedOut(): Response {
+  return Response.json({ error: "signed_out", message: "Sign in again." }, { status: 401 });
+}
+
+/* Option lists change rarely, so keep them for ten minutes per server instance. */
+const OPTIONS_TTL = 10 * 60 * 1000;
+const optionCache = new Map<string, { at: number; options: FieldOption[] }>();
+
+async function optionsFor(def: FieldDef): Promise<{ options: FieldOption[]; live: boolean }> {
+  const hit = optionCache.get(def.productiveId);
+  if (hit && Date.now() - hit.at < OPTIONS_TTL) return { options: hit.options, live: true };
+  try {
+    const options = await listFieldOptions(def.productiveId);
+    if (options.length) {
+      optionCache.set(def.productiveId, { at: Date.now(), options });
+      return { options, live: true };
+    }
+  } catch (e) {
+    // A rejected token should stop the page, not hide behind fallback labels.
+    if (e instanceof ProductiveError && (e.code === "token_rejected" || e.code === "not_configured")) throw e;
+  }
+  return { options: def.fallbackOptions || [], live: false };
+}
+
+export async function loadFields(): Promise<FieldView[]> {
+  return Promise.all(
+    FIELDS.map(async (def) => {
+      const base = { key: def.key, label: def.label, type: def.type, editable: def.editable };
+      if (def.type !== "select") return { ...base, options: [], liveOptions: true };
+      const { options, live } = await optionsFor(def);
+      return { ...base, options, liveOptions: live };
+    }),
+  );
+}
+
+function valueOf(def: FieldDef, cf: CustomFields): Value {
+  const raw = cf[def.productiveId];
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (def.type === "number") return typeof raw === "number" ? raw : Number(raw);
+  if (Array.isArray(raw)) return raw.length ? String(raw[0]) : null;
+  return String(raw);
+}
+
+export function toRow(p: RawProject): ProjectRow {
+  const m = /^([A-Za-z0-9&]{2,8})\s+-\s+(.+)$/.exec(p.name);
+  const values: Record<string, Value> = {};
+  for (const def of FIELDS) values[def.key] = valueOf(def, p.customFields);
+  return {
+    id: p.id,
+    name: p.name,
+    client: p.companyName || (m ? m[1] : p.name),
+    sub: m ? m[2].trim() : p.name,
+    internal: p.internal,
+    lastActivityAt: p.lastActivityAt,
+    values,
+    url: `${PRODUCTIVE_APP_URL}/go/projects/${p.id}`,
+  };
+}
+
+export async function loadPayload(): Promise<Payload> {
+  const [projects, fields] = await Promise.all([listProjects(), loadFields()]);
+  return {
+    fetchedAt: new Date().toISOString(),
+    fields,
+    glance: GLANCE,
+    projects: projects.map(toRow),
+  };
+}
+
+export async function loadTasks(projectId: string): Promise<TasksPayload> {
+  const raw = await listOpenTasks(projectId);
+  const tasks: TaskRow[] = raw
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      number: t.number,
+      due: t.dueDate,
+      status: t.status,
+      assignee: t.assignee,
+      url: `${PRODUCTIVE_APP_URL}/go/tasks/${t.id}`,
+    }))
+    .sort((a, b) => {
+      if (a.due && b.due) return a.due < b.due ? -1 : a.due > b.due ? 1 : 0;
+      return a.due ? -1 : b.due ? 1 : 0;
+    });
+  return { tasks };
+}
+
+/** Checks a value sent by the browser against the field's definition. */
+export async function checkValue(def: FieldDef, value: unknown): Promise<{ ok: true; value: Value } | { ok: false; message: string }> {
+  if (value === null || value === "") return { ok: true, value: null };
+  if (def.type === "select") {
+    if (typeof value !== "string" || !/^\d+$/.test(value)) return { ok: false, message: "That is not a valid option." };
+    const { options } = await optionsFor(def);
+    if (!options.some((o) => o.id === value)) return { ok: false, message: `That option is not on ${def.label} in Productive.` };
+    return { ok: true, value };
+  }
+  if (def.type === "text") {
+    if (typeof value !== "string" || value.length > 2000) return { ok: false, message: "Text must be 2,000 characters or fewer." };
+    return { ok: true, value };
+  }
+  if (def.type === "date") {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, message: "Dates must look like 2027-01-31." };
+    return { ok: true, value };
+  }
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return { ok: false, message: "That is not a number." };
+  return { ok: true, value: n };
+}

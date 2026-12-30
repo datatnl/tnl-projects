@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Runs the built app against the stand-in for Productive and checks sign-in, reads,
+# writes and each failure case. Run `npm run build` first, then `bash dev/check.sh`.
+# Uses ports 3210 (app) and 4010 (stand-in). Stops only the servers it starts.
+set -u
+cd "$(dirname "$0")/.."
+
+APP=http://127.0.0.1:3210
+MOCK=http://127.0.0.1:4010/api/v2
+N="--noproxy 127.0.0.1,localhost"
+PW="check-$(head -c 9 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"
+JAR="$(mktemp)"
+FAILS=0
+APP_PID=""
+MOCK_PID=""
+
+listening() { fuser "$1/tcp" 2>/dev/null | tr -s ' ' '\n' | grep -E '^[0-9]+$' | head -1; }
+
+start_app() { # usage: start_app VAR=value ...
+  env "$@" node_modules/.bin/next start -p 3210 >/tmp/tnl-check-app.log 2>&1 &
+  for _ in $(seq 1 40); do
+    APP_PID="$(listening 3210)"
+    [ -n "$APP_PID" ] && return 0
+    sleep 0.25
+  done
+  echo "app did not start"; tail -5 /tmp/tnl-check-app.log; exit 1
+}
+stop_app() {
+  [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null
+  for _ in $(seq 1 40); do [ -z "$(listening 3210)" ] && break; sleep 0.25; done
+  APP_PID=""
+}
+cleanup() { stop_app; [ -n "$MOCK_PID" ] && kill "$MOCK_PID" 2>/dev/null; rm -f "$JAR"; }
+trap cleanup EXIT
+
+check() { # usage: check "name" "expected" "actual"
+  if [ "$2" = "$3" ]; then echo "  pass  $1"; else echo "  FAIL  $1: expected [$2], got [$3]"; FAILS=$((FAILS + 1)); fi
+}
+code() { curl -s $N -o /dev/null -w '%{http_code}' "$@"; }
+field() { python3 -I -c "import json,sys
+try:
+    d=json.load(sys.stdin)
+    for k in sys.argv[1].split('.'): d=d[int(k)] if isinstance(d,list) else d[k]
+    print(d)
+except Exception as e: print('unreadable')" "$1"; }
+login() { curl -s $N -c "$JAR" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary "{\"password\":\"$PW\"}" "$APP/api/auth/login"; }
+patch() { curl -s $N -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d "$2" "$APP/api/projects/$1"; }
+
+if [ -n "$(listening 3210)" ] || [ -n "$(listening 4010)" ]; then echo "ports 3210 or 4010 are in use"; exit 1; fi
+MOCK_PORT=4010 node dev/mock-productive.mjs >/tmp/tnl-check-mock.log 2>&1 &
+MOCK_PID=$!
+sleep 0.5
+
+echo "Normal running"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
+check "home page sends a signed-out visitor to sign-in" "307" "$(code "$APP/")"
+check "projects are refused without a session" "401" "$(code "$APP/api/projects")"
+check "tasks are refused without a session" "401" "$(code "$APP/api/projects/101/tasks")"
+check "a change is refused without a session" "401" "$(code -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/101")"
+check "a hand-made cookie is refused" "401" "$(code -H 'Cookie: tnl_session=authenticated' "$APP/api/projects")"
+check "a cookie with a made-up signature is refused" "401" "$(code -H 'Cookie: tnl_session=99999999999999.deadbeef' "$APP/api/projects")"
+check "the wrong password is refused" "401" "$(code -H 'Content-Type: application/json' -d '{"password":"nope"}' "$APP/api/auth/login")"
+check "the right password signs in" "200" "$(login)"
+check "projects load" "13" "$(curl -s $N -b "$JAR" "$APP/api/projects" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['projects']))")"
+check "option lists come from Productive" "True" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field fields.0.liveOptions)"
+check "the client name comes from the company" "Harbourline Hotels" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field projects.0.client)"
+check "tasks load, earliest due first" "Publish consent mode changes" "$(curl -s $N -b "$JAR" "$APP/api/projects/101/tasks" | field tasks.0.title)"
+check "a change is saved" "515569" "$(patch 101 '{"field":"flag","value":"515569"}' | field project.values.flag)"
+check "the other fields survive a change" "515573" "$(curl -s $N -H 'X-Auth-Token: mock' "$MOCK/projects/101" | field data.attributes.custom_fields.292050)"
+check "a field can be cleared" "None" "$(patch 101 '{"field":"status","value":null}' | field project.values.status)"
+check "clearing removes the key in Productive" "unreadable" "$(curl -s $N -H 'X-Auth-Token: mock' "$MOCK/projects/101" | field data.attributes.custom_fields.290673)"
+check "a cleared field can be set again" "514202" "$(patch 101 '{"field":"status","value":"514202"}' | field project.values.status)"
+check "an option that is not on the field is refused" "bad_value" "$(patch 101 '{"field":"status","value":"999"}' | field error)"
+check "a field that is not in the list is refused" "bad_request" "$(patch 101 '{"field":"name","value":"x"}' | field error)"
+check "a project id that is not a number is refused" "400" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/abc")"
+check "a project that does not exist gives 404" "404" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/999")"
+check "sign-in page sends a signed-in visitor home" "307" "$(code -b "$JAR" "$APP/login")"
+OLD_JAR="$(mktemp)"; cp "$JAR" "$OLD_JAR"
+check "signing out clears the session" "401" "$(curl -s $N -b "$JAR" -c "$JAR" -o /dev/null -X POST "$APP/api/auth/logout"; code -b "$JAR" "$APP/api/projects")"
+stop_app
+
+echo "Productive refuses the token"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=bad APP_PASSWORD="$PW"
+check "a session made under another token is refused" "401" "$(code -b "$OLD_JAR" "$APP/api/projects")"
+login >/dev/null
+check "the page is told the token was rejected" "token_rejected" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
+check "and not told it is signed out (no redirect loop)" "502" "$(code -b "$JAR" "$APP/api/projects")"
+check "a change says the same" "502" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/101")"
+stop_app
+
+echo "No token set"
+start_app PRODUCTIVE_API_BASE=$MOCK APP_PASSWORD="$PW"
+login >/dev/null
+check "the page is told the token is missing" "not_configured" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
+check "with status 503" "503" "$(code -b "$JAR" "$APP/api/projects")"
+stop_app
+
+echo "No password set"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=mock
+check "sign-in says it is not set up" "not_configured" "$(curl -s $N -H 'Content-Type: application/json' -d '{"password":""}' "$APP/api/auth/login" | field error)"
+check "an empty password does not sign in" "503" "$(code -H 'Content-Type: application/json' -d '{"password":""}' "$APP/api/auth/login")"
+check "nothing loads without a password set" "401" "$(code -b "$OLD_JAR" "$APP/api/projects")"
+stop_app
+
+echo "Productive cannot be reached"
+start_app PRODUCTIVE_API_BASE=http://127.0.0.1:4999/api/v2 PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
+login >/dev/null
+check "the page is told Productive is unreachable" "unreachable" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
+stop_app
+rm -f "$OLD_JAR"
+
+echo
+if [ "$FAILS" -eq 0 ]; then echo "All checks passed."; else echo "$FAILS check(s) failed."; exit 1; fi
