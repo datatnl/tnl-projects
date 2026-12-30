@@ -5,8 +5,9 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 ## How it works
 
 - **No database.** The app reads Productive's API on every load and writes every change back to it.
-- **The first screen** groups active projects by the Project Status field into Active, Waiting, Sales and Done. Drag a name to another row to change its status. A red dot marks a project flagged Needs Attention!.
-- **The detail panel** shows a project's fields, which can be edited, and its open tasks.
+- **The first screen** has one column per status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is the same size and shows its client and project name. Drag a project to another column to change its status. A red dot marks a project flagged Needs Attention!.
+- **The sidebar** on the right always shows the picked project: its fields, which can be edited, and its open tasks. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
+- **Dark only.** The colours are the tokens at the top of `src/app/globals.css`.
 - **Sign-in** is one password. The session cookie is signed, and every API route checks it.
 
 ## Adding a field
@@ -14,9 +15,9 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 1. Create the custom field on Projects in Productive (Settings > Custom fields).
 2. Add one entry to `FIELDS` in `src/config/fields.ts` with the field's Productive id, a label and a type (`select`, `text`, `date` or `number`).
 
-It then appears in the detail panel. Option lists for select fields are read from Productive, so adding or renaming an option needs no code change.
+It then appears in the sidebar. Option lists for select fields are read from Productive, so adding or renaming an option needs no code change.
 
-To change the first screen's rows, edit `GLANCE` in the same file. Each row lists the option ids that belong in it and the option written when a project is dragged there.
+To change the first screen's columns, edit `GLANCE` in the same file. Each column lists the option ids that belong in it and the option written when a project is dragged there.
 
 ## Settings (Vercel environment variables)
 
@@ -38,7 +39,7 @@ Changing either of the first two signs everyone out. Environment variables only 
 | `src/lib/session.ts` | Password check and signed session cookie |
 | `src/proxy.ts` | Puts everything behind the sign-in |
 | `src/app/api/` | The app's own routes: projects, one project's tasks, a field change, sign-in |
-| `src/components/App.tsx` | The first screen and the detail panel |
+| `src/components/App.tsx` | The first screen and the sidebar |
 | `dev/mock-productive.mjs` | A stand-in for Productive with made-up projects, for local runs |
 
 ## Running it locally
@@ -55,7 +56,9 @@ To run every check (sign-in, reads, writes and each failure case) against the st
 npm run check
 ```
 
-On a touch screen, dragging is not available. Change a project's status from its detail panel instead.
+Start the stand-in with `MOCK_EXTRA=1 npm run mock` to get 34 made-up projects, which is close to the real number, when checking how a layout holds up.
+
+On a touch screen, dragging is not available. Change a project's status from its detail instead.
 
 ## Deploying
 

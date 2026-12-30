@@ -34,7 +34,25 @@ const P = [
   ["112", "Internal Operations", "c0", 1, 4, "515812", "515569", "515573", "515690"],
   ["113", "HARB - WIP", "c1", 2, 5, null, null, null, null],
 ];
-const COMPANIES = { c0: "Example Consultancy", c1: "Harbourline Hotels", c2: "Kestrel Outdoor", c3: "Northgate Dental", c4: "Marlow and Finch", c5: "Ostler Furniture", c6: "Brightwater Power", c7: "Saltbush Credit", c8: "Pinnacle Physio", c9: "Redgum Tours", c10: "Tilly and Co" };
+// MOCK_EXTRA=1 adds 21 more made-up projects, to see the screens at a realistic size (34 projects).
+const EXTRA_COMPANIES = {};
+if (process.env.MOCK_EXTRA) {
+  const more = [
+    ["Alder Street Bakery", "514201"], ["Corella Homes", "514202"], ["Wattle Legal", "514203"],
+    ["Banksia Health", "514930"], ["Cobalt Freight", "514930"], ["Dune and Drift", "514930"], ["Ember Kitchens", "514930"],
+    ["Fathom Diving", "514930"], ["Gully Brewing", "514930"], ["Halcyon Aged Care", "514930"], ["Ironbark Fencing", "514930"],
+    ["Juniper Skin", "514930"], ["Kite and Key", "514930"], ["Lantern Education", "514930"],
+    ["Mallee Motors", "514934"], ["Nectar Organics", "514934"], ["Opal Insurance", "514934"], ["Quoll Software", "514934"],
+    ["Riverside Vets", "514934"], ["Spinifex Travel", "514934"], ["Tallow and Twine", "514934"],
+  ];
+  const jobs = ["GA4 audit", "Tracking setup", "Dashboard", "Consent review", "Retainer", "Discovery"];
+  more.forEach(([name, status], i) => {
+    const code = name.replace(/[^A-Za-z]/g, "").slice(0, 4).toUpperCase();
+    EXTRA_COMPANIES[`x${i}`] = name;
+    P.push([String(201 + i), `${code} - ${jobs[i % jobs.length]}`, `x${i}`, 2, (i * 7) % 90, status, i % 5 === 0 ? "515567" : "515569", "515573", "515689"]);
+  });
+}
+const COMPANIES = { ...EXTRA_COMPANIES, c0: "Example Consultancy", c1: "Harbourline Hotels", c2: "Kestrel Outdoor", c3: "Northgate Dental", c4: "Marlow and Finch", c5: "Ostler Furniture", c6: "Brightwater Power", c7: "Saltbush Credit", c8: "Pinnacle Physio", c9: "Redgum Tours", c10: "Tilly and Co" };
 
 const projects = new Map(
   P.map(([id, name, company, type, ago, status, flag, funded, engagement]) => {

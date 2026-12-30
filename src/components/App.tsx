@@ -5,6 +5,8 @@ import type { ApiError, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, V
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const UNSET = "unset";
+/** Below this width the detail cannot sit beside the board, so it opens as a full screen. Keep in step with globals.css. */
+const SHEET_QUERY = "(max-width: 1099px)";
 
 function pad(n: number) {
   return n < 10 ? `0${n}` : String(n);
@@ -41,6 +43,7 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, number>>({});
 
   const dataRef = useRef<Payload | null>(null);
@@ -48,6 +51,7 @@ export default function App() {
   const inFlight = useRef(false);
   const queues = useRef<Record<string, Promise<void>>>({});
   const lastFocus = useRef<HTMLElement | null>(null);
+  const sideRef = useRef<HTMLElement | null>(null);
 
   const store = useCallback((next: Payload | null) => {
     dataRef.current = next;
@@ -160,14 +164,29 @@ export default function App() {
     window.location.assign("/login");
   }, []);
 
-  const open = useCallback((id: string, el: HTMLElement | null) => {
+  const select = useCallback((id: string, el: HTMLElement | null) => {
     lastFocus.current = el;
     setSelected(id);
   }, []);
-  const close = useCallback(() => {
+  const clear = useCallback(() => {
     setSelected(null);
     lastFocus.current?.focus?.();
   }, []);
+
+  // Escape clears the selection, which on a small screen also closes the detail.
+  useEffect(() => {
+    if (!selected) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") clear();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [selected, clear]);
+
+  // A newly picked project starts at the top of the sidebar.
+  useEffect(() => {
+    if (sideRef.current) sideRef.current.scrollTop = 0;
+  }, [selected]);
 
   const glance = data?.glance;
   const groups = useMemo(() => {
@@ -181,20 +200,10 @@ export default function App() {
       const v = p.values[glance.attention.field];
       return typeof v === "string" && glance.attention.options.includes(v);
     };
-    const sorted = [...data.projects].sort((a, b) => {
-      const f = Number(isFlagged(b)) - Number(isFlagged(a));
-      if (f) return f;
-      return (b.lastActivityAt || "").localeCompare(a.lastActivityAt || "");
-    });
-    // A client with more than one project in view gets the project name on its chip.
-    const perClient: Record<string, number> = {};
-    for (const p of data.projects) perClient[p.client] = (perClient[p.client] || 0) + 1;
-    const rows = sorted.map((p) => ({
-      p,
-      bucket: bucketOf(p),
-      flagged: isFlagged(p),
-      label: perClient[p.client] > 1 ? `${p.client} \u00b7 ${p.sub}` : p.client,
-    }));
+    // Alphabetical, so a project keeps its place from one visit to the next.
+    const rows = [...data.projects]
+      .sort((a, b) => a.client.localeCompare(b.client, "en", { sensitivity: "base" }) || a.sub.localeCompare(b.sub, "en", { sensitivity: "base" }))
+      .map((p) => ({ p, bucket: bucketOf(p), flagged: isFlagged(p) }));
     const out = glance.buckets.map((b) => ({
       key: b.key,
       label: b.label,
@@ -231,101 +240,120 @@ export default function App() {
         </button>
       </header>
 
-      <main className="wrap">
-        {!data && loading && <Skeleton />}
+      <div className={`shell${selectedProject ? " has-selection" : ""}`}>
+        <main className="main">
+          {!data && loading && <Skeleton />}
 
-        {!data && !loading && error && (
-          <section className="panel">
-            <h1>{titleFor(error)}</h1>
-            <p>{error.message}</p>
-            <div className="acts">
-              <button className="btn primary" type="button" onClick={() => load()}>
-                Try again
-              </button>
-            </div>
-          </section>
-        )}
-
-        {data && glance && (
-          <>
-            <section className="glance" aria-label="Projects by status">
-              {groups.map((g) => (
-                <div
-                  key={g.key}
-                  className={`band${over === g.key ? " is-over" : ""}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (over !== g.key) setOver(g.key);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setOver(null);
-                    const id = e.dataTransfer.getData("text/plain");
-                    const row = groups.flatMap((x) => x.rows).find((r) => r.p.id === id);
-                    if (row && row.bucket !== g.key) change(id, glance.field, g.moveSets);
-                  }}
-                >
-                  <div className="band-head">
-                    <h2>{g.label}</h2>
-                    <span className="count">{g.rows.length}</span>
-                  </div>
-                  <div className="chips">
-                    {g.rows.map(({ p, flagged, label }) => (
-                      <div
-                        key={p.id}
-                        role="button"
-                        tabIndex={0}
-                        draggable
-                        className={`chip${g.quiet ? " is-quiet" : ""}${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}`}
-                        title={`${p.client}, ${p.sub}`}
-                        aria-label={`${label}${flagged ? `, ${glance.attention.label}` : ""}`}
-                        onClick={(e) => open(p.id, e.currentTarget)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            open(p.id, e.currentTarget);
-                          }
-                        }}
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData("text/plain", p.id);
-                          e.dataTransfer.effectAllowed = "move";
-                        }}
-                        onDragEnd={() => setOver(null)}
-                      >
-                        {flagged && <span className="dot" aria-hidden="true" />}
-                        {label}
-                      </div>
-                    ))}
-                    {g.rows.length === 0 && <span className="none">None</span>}
-                  </div>
-                </div>
-              ))}
+          {!data && !loading && error && (
+            <section className="panel">
+              <h1>{titleFor(error)}</h1>
+              <p>{error.message}</p>
+              <div className="acts">
+                <button className="btn primary" type="button" onClick={() => load()}>
+                  Try again
+                </button>
+              </div>
             </section>
-            <p className="legend">
-              <span className="dot" aria-hidden="true" />
-              <span>
-                {glance.attention.label} in Productive.{" "}
-                <span className="hint-drag">Drag a name to another row to change its status, or click it for the detail.</span>
-                <span className="hint-tap">Tap a name to see the detail and change its status.</span>
-              </span>
-            </p>
-          </>
-        )}
-      </main>
+          )}
 
-      {selectedProject && data && (
-        <Drawer
-          key={selectedProject.id}
-          project={selectedProject}
-          fields={data.fields}
-          saving={Boolean(saving[selectedProject.id])}
-          onChange={(field, value) => change(selectedProject.id, field, value)}
-          onClose={close}
-        />
-      )}
+          {data && glance && (
+            <>
+              <section className="board" aria-label="Projects by status" style={{ "--cols": groups.length } as React.CSSProperties}>
+                {groups.map((g) => (
+                  <div
+                    key={g.key}
+                    className={`col${over === g.key ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (over !== g.key) setOver(g.key);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setOver(null);
+                      // A dropped project is redrawn in its new column before the browser sends
+                      // "dragend" to the old one, so that event never arrives. Clear the drag here.
+                      setDragging(null);
+                      const id = e.dataTransfer.getData("text/plain");
+                      const row = groups.flatMap((x) => x.rows).find((r) => r.p.id === id);
+                      if (row && row.bucket !== g.key) change(id, glance.field, g.moveSets);
+                    }}
+                  >
+                    <div className="col-head">
+                      <h2>{g.label}</h2>
+                      <span className="count">{g.rows.length}</span>
+                    </div>
+                    <div className="col-body">
+                      {g.rows.map(({ p, flagged }) => (
+                        <div
+                          key={p.id}
+                          role="button"
+                          tabIndex={0}
+                          draggable
+                          aria-pressed={selected === p.id}
+                          className={`cell${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}${dragging === p.id ? " is-dragging" : ""}`}
+                          title={p.client === p.sub ? p.client : `${p.client}, ${p.sub}`}
+                          onClick={(e) => select(p.id, e.currentTarget)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              select(p.id, e.currentTarget);
+                            }
+                          }}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("text/plain", p.id);
+                            e.dataTransfer.effectAllowed = "move";
+                            setDragging(p.id);
+                          }}
+                          onDragEnd={() => {
+                            setOver(null);
+                            setDragging(null);
+                          }}
+                        >
+                          <span className="cell-text">
+                            <span className="cell-main">{p.client}</span>
+                            <span className="cell-sub">{p.client === p.sub ? "\u00a0" : p.sub}</span>
+                          </span>
+                          {flagged && <span className="dot" role="img" aria-label={glance.attention.label} />}
+                        </div>
+                      ))}
+                      {g.rows.length === 0 && <div className="cell-empty">None</div>}
+                    </div>
+                  </div>
+                ))}
+              </section>
+              <p className="legend">
+                <span className="dot" aria-hidden="true" />
+                <span>
+                  {glance.attention.label} in Productive.{" "}
+                  <span className="hint-drag">Drag a project to another column to change its status. Click one to see its detail.</span>
+                  <span className="hint-tap">Tap a project to see its detail and change its status.</span>
+                </span>
+              </p>
+            </>
+          )}
+        </main>
+
+        <aside className="side" aria-label="Project detail" ref={sideRef}>
+          {selectedProject && data ? (
+            <Detail
+              key={selectedProject.id}
+              project={selectedProject}
+              fields={data.fields}
+              saving={Boolean(saving[selectedProject.id])}
+              onChange={(field, value) => change(selectedProject.id, field, value)}
+              onBack={clear}
+            />
+          ) : (
+            <div className="side-empty">
+              <h2>No project selected</h2>
+              <p>Click a project to see its fields and open tasks here.</p>
+            </div>
+          )}
+        </aside>
+      </div>
 
       <div className="toast" role="status" aria-live="polite" hidden={!toast}>
         {toast}
@@ -344,15 +372,17 @@ function titleFor(e: ApiError) {
 
 function Skeleton() {
   return (
-    <section className="glance" aria-busy="true" aria-label="Loading projects">
-      {[7, 3, 9, 6].map((n, i) => (
-        <div className="band" key={i}>
-          <div className="band-head">
+    <section className="board" aria-busy="true" aria-label="Loading projects" style={{ "--cols": 4 } as React.CSSProperties}>
+      {[6, 3, 9, 5].map((n, i) => (
+        <div className="col" key={i}>
+          <div className="col-head">
             <span className="sk sk-head" />
           </div>
-          <div className="chips">
+          <div className="col-body">
             {Array.from({ length: n }).map((_, j) => (
-              <span className="sk sk-chip" key={j} style={{ width: 70 + ((i * 37 + j * 53) % 80) }} />
+              <div className="cell is-skeleton" key={j}>
+                <span className="sk sk-line" style={{ width: `${48 + ((i * 37 + j * 53) % 40)}%` }} />
+              </div>
             ))}
           </div>
         </div>
@@ -361,32 +391,29 @@ function Skeleton() {
   );
 }
 
-function Drawer({
+function Detail({
   project,
   fields,
   saving,
   onChange,
-  onClose,
+  onBack,
 }: {
   project: ProjectRow;
   fields: FieldView[];
   saving: boolean;
   onChange: (field: string, value: Value) => void;
-  onClose: () => void;
+  onBack: () => void;
 }) {
   const [tasks, setTasks] = useState<TaskRow[] | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const today = todayStr();
 
+  // On a small screen the detail covers the board, so focus moves into it.
+  // Beside the board it is a standing panel and focus stays where it was.
   useEffect(() => {
-    headingRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    if (window.matchMedia(SHEET_QUERY).matches) headingRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -413,72 +440,68 @@ function Drawer({
   const overdue = tasks ? tasks.filter((t) => t.due && t.due < today).length : 0;
 
   return (
-    <>
-      <div className="scrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-        <div className="drawer-head">
-          <div>
-            <h2 id="drawer-title" ref={headingRef} tabIndex={-1}>
-              {project.client}
-            </h2>
-            <p className="sub">{project.sub}</p>
-          </div>
-          <button className="bar-btn" type="button" onClick={onClose} aria-label="Close">
-            Close
-          </button>
-        </div>
+    <div className="detail">
+      <button className="side-back" type="button" onClick={onBack}>
+        Back to projects
+      </button>
 
-        <p className="facts">
-          {last ? (
-            <span className={last.days > 30 ? "old" : undefined}>
-              Last activity {last.date}, {last.text}
-            </span>
-          ) : (
-            <span>No activity recorded</span>
-          )}
-          <a href={project.url} target="_blank" rel="noopener noreferrer">
-            Open in Productive
-          </a>
+      <div className="detail-head">
+        <h2 ref={headingRef} tabIndex={-1}>
+          {project.client}
+        </h2>
+        {project.client !== project.sub && <p className="sub">{project.sub}</p>}
+      </div>
+
+      <p className="facts">
+        {last ? (
+          <span className={last.days > 30 ? "old" : undefined}>
+            Last activity {last.date}, {last.text}
+          </span>
+        ) : (
+          <span>No activity recorded</span>
+        )}
+        <a href={project.url} target="_blank" rel="noopener noreferrer">
+          Open in Productive
+        </a>
+      </p>
+
+      <section className="fields" aria-label="Fields">
+        {fields.map((f) => (
+          <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
+        ))}
+        <p className="save-note" aria-live="polite">
+          {saving ? "Saving to Productive" : "Changes save straight to Productive."}
         </p>
+      </section>
 
-        <section className="fields" aria-label="Fields">
-          {fields.map((f) => (
-            <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
-          ))}
-          <p className="save-note" aria-live="polite">
-            {saving ? "Saving to Productive" : "Changes save straight to Productive."}
-          </p>
-        </section>
-
-        <section className="tasks" aria-label="Open tasks">
-          <h3>
-            Open tasks
-            {tasks && (
-              <span className="count">
-                {tasks.length}
-                {overdue ? <span className="late">, {overdue} overdue</span> : null}
-              </span>
-            )}
-          </h3>
-          {!tasks && !taskError && <p className="muted">Loading tasks from Productive.</p>}
-          {taskError && <p className="muted">{taskError}</p>}
-          {tasks && tasks.length === 0 && <p className="muted">No open tasks.</p>}
-          {tasks && tasks.length > 0 && (
-            <ul>
-              {tasks.map((t) => (
-                <li key={t.id}>
-                  <span className={`due${t.due && t.due < today ? " late" : ""}`}>{t.due ? fmtYmd(t.due) : "No date"}</span>
-                  <a href={t.url} target="_blank" rel="noopener noreferrer">
-                    {t.title}
-                  </a>
-                  <span className="meta">{[t.status, t.assignee].filter(Boolean).join(", ")}</span>
-                </li>
-              ))}
-            </ul>
+      <section className="tasks" aria-label="Open tasks">
+        <h3>
+          Open tasks
+          {tasks && (
+            <span className="count">
+              {tasks.length}
+              {overdue ? <span className="late">, {overdue} overdue</span> : null}
+            </span>
           )}
-        </section>
-      </aside>
-    </>
+        </h3>
+        {!tasks && !taskError && <p className="muted">Loading tasks from Productive.</p>}
+        {taskError && <p className="muted">{taskError}</p>}
+        {tasks && tasks.length === 0 && <p className="muted">No open tasks.</p>}
+        {tasks && tasks.length > 0 && (
+          <ul>
+            {tasks.map((t) => (
+              <li key={t.id}>
+                <span className={`due${t.due && t.due < today ? " late" : ""}`}>{t.due ? fmtYmd(t.due) : "No date"}</span>
+                <a href={t.url} target="_blank" rel="noopener noreferrer">
+                  {t.title}
+                </a>
+                <span className="meta">{[t.status, t.assignee].filter(Boolean).join(", ")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 

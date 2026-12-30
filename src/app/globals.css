@@ -1,37 +1,26 @@
-/* Plan: a slim bar, then one card of status rows with project names as chips. Detail opens in a side panel.
-   Navy ink, cyan accent. Red is kept for the attention dot and overdue dates. */
+/* Plan: a slim bar, then two panes. Left: one column per status, every project the
+   same size. Right: a sidebar that always shows the picked project's detail.
+   Dark only. Cyan accent. Red is kept for the attention dot and overdue dates. */
 :root {
-  --ground: #f2f4f8;
-  --surface: #ffffff;
-  --sunk: #e8ecf2;
-  --ink: #0e1a2b;
-  --ink-2: #47566b;
-  --ink-3: #77849a;
-  --line: #d5dce6;
-  --accent: #0a6c8c;
-  --accent-soft: #dceef4;
-  --crit: #a72f3e;
-  --warn: #85570a;
+  --ground: #0b0f17;
+  --surface: #121823;
+  --sunk: #1a2231;
+  --ink: #e8edf5;
+  --ink-2: #aab4c6;
+  --ink-3: #8491a7;
+  --line: #222b3b;
+  --line-2: #323e55;
+  --accent: #5cc8e6;
+  --accent-soft: #10303c;
+  --crit: #f2848f;
+  --warn: #e2b263;
+  --bar-h: 48px;
+  --row-h: 48px;
+  --side-w: 380px;
   --f-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
   --f-body: "IBM Plex Sans", "Segoe UI", Helvetica, Arial, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #0a111e;
-    --surface: #111a2b;
-    --sunk: #18233a;
-    --ink: #e6ecf4;
-    --ink-2: #a3b0c3;
-    --ink-3: #74829a;
-    --line: #25324b;
-    --accent: #5cc8e6;
-    --accent-soft: #11303e;
-    --crit: #f08c98;
-    --warn: #e2b263;
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 * {
@@ -77,7 +66,7 @@ a {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
+  height: var(--bar-h);
   padding: 0 20px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -121,45 +110,57 @@ a {
   cursor: default;
 }
 
-.wrap {
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px 20px 64px;
+/* Two panes: the board, and the sidebar beside it */
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side-w);
+  height: calc(100dvh - var(--bar-h));
+}
+.main {
+  min-width: 0;
+  overflow: auto;
+  padding: 20px;
+}
+.side {
+  min-width: 0;
+  overflow-y: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
 }
 
-/* The glance */
-.glance {
+/* The board: one column per status, every project the same size */
+.board {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.col {
+  min-width: 0;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
 }
-.band {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  gap: 16px;
-  padding: 16px 18px;
-  border-top: 1px solid var(--line);
-  align-items: start;
-}
-.band:first-child {
-  border-top: 0;
-}
-.band.is-over {
+.col.is-over {
+  border-color: var(--accent);
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
-.band-head {
+.col-head {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
-  padding-top: 4px;
+  height: 40px;
+  padding: 10px 12px 0;
+  border-bottom: 1px solid var(--line);
 }
-.band-head h2 {
+.col-head h2 {
   margin: 0;
   font-family: var(--f-display);
   font-weight: 600;
-  font-size: 17px;
+  font-size: 15px;
+  letter-spacing: 0.02em;
 }
 .count {
   font-family: var(--f-mono);
@@ -167,43 +168,65 @@ a {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
-.chips {
+.cell {
   display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  min-height: 32px;
   align-items: center;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
-  font-size: 14px;
-  line-height: 1.4;
+  gap: 8px;
+  height: var(--row-h);
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
   cursor: pointer;
   user-select: none;
+}
+.cell:hover {
+  background: var(--sunk);
+}
+.cell:focus-visible {
+  outline-offset: -2px;
+}
+.cell.is-open {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.cell.is-saving {
+  opacity: 0.6;
+}
+.cell.is-dragging {
+  opacity: 0.35;
+}
+.cell-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cell-main,
+.cell-sub {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.chip:hover {
-  border-color: var(--ink-3);
+.cell-main {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
 }
-.chip.is-quiet {
+.cell-sub {
+  font-size: 12.5px;
+  line-height: 1.3;
   color: var(--ink-3);
 }
-.chip.is-open {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--ink);
+.col.is-quiet .cell-main {
+  font-weight: 400;
+  color: var(--ink-2);
 }
-.chip.is-saving {
-  border-style: dashed;
+.cell-empty {
+  display: flex;
+  align-items: center;
+  height: var(--row-h);
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--ink-3);
 }
 .dot {
   flex: none;
@@ -213,17 +236,17 @@ a {
   border-radius: 50%;
   background: var(--crit);
 }
-.none {
-  font-size: 13px;
-  color: var(--ink-3);
-}
 .legend {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
   margin: 12px 2px 0;
   font-size: 13px;
-  color: var(--ink-2);
+  color: var(--ink-3);
+}
+.legend .dot {
+  position: relative;
+  top: -1px;
 }
 .hint-tap {
   display: none;
@@ -241,22 +264,28 @@ a {
 /* Loading */
 .sk {
   display: inline-block;
-  border-radius: 16px;
+  border-radius: 4px;
   background: var(--sunk);
 }
 .sk-head {
   width: 70px;
-  height: 16px;
+  height: 14px;
 }
-.sk-chip {
-  height: 30px;
+.sk-line {
+  height: 12px;
+}
+.cell.is-skeleton {
+  cursor: default;
+}
+.cell.is-skeleton:hover {
+  background: none;
 }
 
 /* Messages */
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 28px 22px;
   max-width: 640px;
 }
@@ -282,14 +311,15 @@ a {
   height: 36px;
   padding: 0 16px;
   border-radius: 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   background: var(--surface);
   cursor: pointer;
 }
 .btn.primary {
   background: var(--ink);
   border-color: var(--ink);
-  color: var(--surface);
+  color: var(--ground);
+  font-weight: 500;
 }
 .btn:disabled {
   opacity: 0.55;
@@ -304,40 +334,46 @@ a {
   padding: 9px 14px;
   border-radius: 6px;
   background: var(--ink);
-  color: var(--surface);
+  color: var(--ground);
   font-size: 14px;
   z-index: 40;
 }
 
-/* Detail panel */
-.scrim {
-  position: fixed;
-  inset: 0;
-  background: rgba(8, 14, 26, 0.35);
-  z-index: 20;
+/* The sidebar's contents */
+.side-empty {
+  padding: 22px 20px;
 }
-.drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(460px, 100%);
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-  padding: 18px 20px 28px;
-  overflow-y: auto;
-  z-index: 30;
+.side-empty h2 {
+  margin: 0 0 4px;
+  font-family: var(--f-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.side-empty p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.detail {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding: 18px 20px 28px;
 }
-.drawer-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+.side-back {
+  display: none;
+  align-self: flex-start;
+  height: 32px;
+  margin: -4px 0 -4px -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
 }
-.drawer-head h2 {
+.detail-head h2 {
   margin: 0;
   font-family: var(--f-display);
   font-size: 22px;
@@ -345,7 +381,7 @@ a {
   line-height: 1.2;
   text-wrap: balance;
 }
-.drawer-head h2:focus {
+.detail-head h2:focus {
   outline: none;
 }
 .sub {
@@ -378,11 +414,12 @@ a {
   gap: 10px;
   padding: 14px;
   background: var(--ground);
+  border: 1px solid var(--line);
   border-radius: 8px;
 }
 .field {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-columns: 124px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
 }
@@ -395,9 +432,13 @@ a {
   width: 100%;
   height: 34px;
   padding: 0 9px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 6px;
   background: var(--surface);
+}
+.field select:hover,
+.field input:hover {
+  border-color: var(--ink-3);
 }
 .save-note {
   margin: 2px 0 0;
@@ -452,7 +493,7 @@ a {
 
 /* Sign-in */
 .login {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 20px;
@@ -461,7 +502,7 @@ a {
   width: min(360px, 100%);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   padding: 26px 24px;
   display: flex;
   flex-direction: column;
@@ -485,9 +526,9 @@ a {
 .login-card input {
   height: 38px;
   padding: 0 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-2);
   border-radius: 6px;
-  background: var(--surface);
+  background: var(--ground);
 }
 .login-error {
   min-height: 20px;
@@ -495,18 +536,43 @@ a {
   color: var(--crit);
 }
 
-@media (max-width: 600px) {
-  .band {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+/* Too narrow for two panes: the board takes the page, and the detail opens over
+   it as a full screen with a Back button. Keep 1099px in step with App.tsx. */
+@media (max-width: 1099px) {
+  .shell {
+    display: block;
+    height: auto;
   }
-  .band-head {
-    padding-top: 0;
+  .main {
+    overflow: visible;
+  }
+  .side {
+    display: none;
+  }
+  .shell.has-selection .side {
+    display: block;
+    position: fixed;
+    inset: var(--bar-h) 0 0 0;
+    border-left: 0;
+    z-index: 30;
+  }
+  .side-back {
+    display: block;
+  }
+  .board {
+    overflow-x: auto;
+  }
+}
+
+/* Phone: the status columns stack. */
+@media (max-width: 700px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
   }
   .bar {
     padding: 0 12px;
   }
-  .wrap {
+  .main {
     padding: 14px 12px 48px;
   }
   .field {
