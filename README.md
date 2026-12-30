@@ -69,7 +69,7 @@ npm run check
 
 Start the stand-in with `MOCK_EXTRA=1 npm run mock` to get 34 made-up projects, which is close to the real number, when checking how a layout holds up.
 
-On a touch screen, dragging is not available. Change a project's status from its detail instead.
+Dragging is the only way to change a project's status, now that the right panel has no fields. Dragging is not available on a touch screen, so on a phone the status cannot be changed, and the keyboard (Alt with an arrow) only moves a project within its status. The dot works everywhere.
 
 ## Deploying
 
