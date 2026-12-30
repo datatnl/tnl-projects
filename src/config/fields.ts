@@ -5,6 +5,7 @@
  *   1. Create the custom field on Projects in Productive (Settings > Custom fields).
  *   2. Add one entry to FIELDS below with its Productive id.
  * It then shows in the sidebar, and is editable if `editable` is true.
+ * A field marked `hidden` is used by the app but not shown in the sidebar.
  * Nothing else stores data: every value is read from and written to Productive.
  */
 
@@ -23,6 +24,8 @@ export interface FieldDef {
   label: string;
   type: FieldType;
   editable: boolean;
+  /** Used by the app (for example to keep the order) but not shown in the sidebar. */
+  hidden?: boolean;
   /**
    * Select fields only. Used when Productive can't be asked for the live
    * option list, so the screen still has labels. The live list wins.
@@ -85,6 +88,15 @@ export const FIELDS: FieldDef[] = [
       { id: "515690", label: "Ongoing" },
     ],
   },
+  {
+    // Where a project sits within its status. A whole number, lower first. Set by dragging.
+    key: "order",
+    productiveId: "434631",
+    label: "Board order",
+    type: "number",
+    editable: true,
+    hidden: true,
+  },
 ];
 
 export interface Bucket {
@@ -110,11 +122,14 @@ export interface Bucket {
  */
 export const GLANCE: {
   field: string;
+  /** The number field that holds each project's place within its group. */
+  orderField: string;
   buckets: Bucket[];
   unsetLabel: string;
   attention: { field: string; options: string[]; label: string };
 } = {
   field: "status",
+  orderField: "order",
   buckets: [
     {
       key: "active",

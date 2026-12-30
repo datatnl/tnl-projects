@@ -8,6 +8,8 @@ export interface FieldView {
   label: string;
   type: FieldType;
   editable: boolean;
+  /** Not shown in the sidebar. */
+  hidden: boolean;
   options: FieldOption[];
   /** False when the option labels came from the fallback list, not from Productive. */
   liveOptions: boolean;
@@ -29,6 +31,7 @@ export interface Payload {
   fields: FieldView[];
   glance: {
     field: string;
+    orderField: string;
     buckets: Bucket[];
     unsetLabel: string;
     attention: { field: string; options: string[]; label: string };

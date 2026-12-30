@@ -5,19 +5,24 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 ## How it works
 
 - **No database.** The app reads Productive's API on every load and writes every change back to it. The only thing kept in the browser is which layout was last used.
-- **The first screen** groups active projects by status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is the same size and shows its client and project name. Drag a project into another status to change it. A red dot marks a project flagged Needs Attention!.
-- **Two layouts**, switched from the top bar. Stacked runs the statuses top to bottom, each a full-width band with its projects in a grid. Kanban puts the statuses side by side as columns. The browser remembers the last one used. On a phone both are the same single list.
+- **The first screen** groups active projects by status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is one row showing its client and project name. A red dot marks a project flagged Needs Attention!.
+- **Dragging** a project moves it. Dropped in another status, its Project Status changes. Dropped between two projects, it takes that place, and the place is saved in Productive's Board order field. A group nobody has arranged is in alphabetical order. With the keyboard, Alt and the up or down arrow moves the focused project one place.
+- **Two layouts**, switched from the top bar. Stacked runs the statuses top to bottom, each a full-width band with one project per full-width row. Kanban puts the statuses side by side as columns. The browser remembers the last one used. On a phone both are the same single list.
 - **Each status has a soft colour**, set by `tone` in `GLANCE` and the `--tone-*` colours in `src/app/globals.css`.
 - **The sidebar** on the right always shows the picked project: its fields, which can be edited, and its open tasks. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
 - **Dark only.** The colours are the tokens at the top of `src/app/globals.css`.
 - **Sign-in** is one password. The session cookie is signed, and every API route checks it.
+
+## How the order is kept
+
+Board order is a number field on Projects in Productive (custom field `434631`). A lower number sits higher. Places are handed out 1,024 apart, so dropping a project between two others usually saves one number, the one halfway between. The first time a group is rearranged, every project in it is given a number, which is one save per project. A project with no number sits after the numbered ones, by name. Changing a status from the sidebar clears the number, so the project goes to the end of its new group.
 
 ## Adding a field
 
 1. Create the custom field on Projects in Productive (Settings > Custom fields).
 2. Add one entry to `FIELDS` in `src/config/fields.ts` with the field's Productive id, a label and a type (`select`, `text`, `date` or `number`).
 
-It then appears in the sidebar. Option lists for select fields are read from Productive, so adding or renaming an option needs no code change.
+It then appears in the sidebar, unless the entry is marked `hidden`. Option lists for select fields are read from Productive, so adding or renaming an option needs no code change.
 
 To change the first screen's groups, edit `GLANCE` in the same file. Each group lists the option ids that belong in it, the option written when a project is dragged there, and its colour.
 
@@ -40,7 +45,7 @@ Changing either of the first two signs everyone out. Environment variables only 
 | `src/lib/data.ts` | Turns Productive's records into what the screens use |
 | `src/lib/session.ts` | Password check and signed session cookie |
 | `src/proxy.ts` | Puts everything behind the sign-in |
-| `src/app/api/` | The app's own routes: projects, one project's tasks, a field change, sign-in |
+| `src/app/api/` | The app's own routes: projects, one project's tasks, a change to one or more of a project's fields, sign-in |
 | `src/components/App.tsx` | The first screen and the sidebar |
 | `dev/mock-productive.mjs` | A stand-in for Productive with made-up projects, for local runs |
 

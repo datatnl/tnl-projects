@@ -163,8 +163,8 @@ a {
 }
 
 /* The board. Both layouts are built from the same parts: a group per status (.col),
-   its heading (.col-head) and its projects (.col-body > .cell). A project is the
-   same size wherever it sits. On a phone both layouts are one list of groups. */
+   its heading (.col-head) and its projects (.col-body > .cell), one project per row.
+   On a phone both layouts are the same single list. */
 .board {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -174,10 +174,16 @@ a {
   --tone: var(--ink-3);
   --rule: color-mix(in srgb, var(--tone) 14%, var(--line));
   min-width: 0;
+  /* Every group ends with a short blank foot, so the line under its last project
+     never sits against the group's own border. */
+  padding-bottom: 10px;
   background: color-mix(in srgb, var(--tone) 5%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--line));
   border-radius: 8px;
+  /* clip where the browser has it: hidden would stop a status name staying in view
+     while its group scrolls past (see the stacked layout below). */
   overflow: hidden;
+  overflow: clip;
 }
 .tone-green {
   --tone: var(--tone-green);
@@ -191,9 +197,9 @@ a {
 .tone-slate {
   --tone: var(--tone-slate);
 }
+/* The group a dragged project is over. The line between rows marks the exact place. */
 .col.is-over {
   border-color: var(--accent);
-  background: var(--accent-soft);
 }
 .col-head {
   display: flex;
@@ -213,73 +219,19 @@ a {
   letter-spacing: 0.02em;
   color: color-mix(in srgb, var(--tone) 55%, var(--ink));
 }
-.col-head .count {
-  color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
-}
-/* Every column ends with a short blank foot, so the line under its last project
-   never sits against the column's own border. */
-.col {
-  padding-bottom: 10px;
-}
-
-@media (min-width: 701px) {
-  /* Kanban: one column per status, side by side, all the same height. */
-  .view-kanban {
-    grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
-    align-items: stretch;
-  }
-
-  /* Stacked: statuses run top to bottom. Each is a full-width band with its name in a
-     left-hand column and its projects in a grid whose lines match from band to band. */
-  .view-stacked {
-    gap: 10px;
-  }
-  .view-stacked .col {
-    display: grid;
-    grid-template-columns: 132px minmax(0, 1fr);
-    padding-bottom: 0;
-  }
-  .view-stacked .col-head {
-    /* The name lines up with the middle of the first row of projects, and the
-       heading is never taller than one row, so a one-row band is exactly one row. */
-    height: auto;
-    padding: 13px 12px 0;
-    border-bottom: 0;
-    border-right: 1px solid var(--rule);
-  }
-  .view-stacked .col-body {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-    align-content: start;
-  }
-  .view-stacked .cell,
-  .view-stacked .cell-empty {
-    border-right: 1px solid var(--rule);
-  }
-  /* Once the room has been measured (App.tsx), the grid is set in whole pixels: the
-     same number of projects per row, the same width for each, in every band. */
-  .view-stacked.is-measured .col {
-    grid-template-columns: var(--gutter) minmax(0, 1fr);
-  }
-  .view-stacked.is-measured .col-body {
-    grid-template-columns: repeat(var(--per-row), var(--cell-w));
-  }
-  /* A band's own border is the outer line, so projects on its right edge and bottom row draw none. */
-  .view-stacked .cell.is-row-end {
-    border-right: 0;
-  }
-  .view-stacked .cell.is-last-row,
-  .view-stacked .cell-empty {
-    border-bottom: 0;
-  }
-}
 .count {
   font-family: var(--f-mono);
   font-size: 12.5px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+.col-head .count {
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+}
+
+/* One project. Two lines here (client over project); one line in the stacked layout. */
 .cell {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -288,6 +240,11 @@ a {
   border-bottom: 1px solid var(--rule);
   cursor: pointer;
   user-select: none;
+}
+/* The row itself is the thing under the pointer, not the text inside it, which keeps
+   drag events to one per row. */
+.cell > * {
+  pointer-events: none;
 }
 .cell:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -304,6 +261,37 @@ a {
 }
 .cell.is-dragging {
   opacity: 0.35;
+}
+/* Where a dragged project will land: a line above this row, or below the last row. */
+.cell.is-drop-before::before,
+.cell.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.cell.is-drop-before::before {
+  top: -1px;
+}
+.cell.is-drop-after::after {
+  bottom: -1px;
+}
+/* The red dot for a project flagged in Productive. */
+.flag {
+  flex: none;
+  order: 2;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.flag.is-on {
+  background: var(--crit);
+}
+.flag:not(.is-on) {
+  display: none;
 }
 .cell-text {
   flex: 1;
@@ -338,6 +326,64 @@ a {
   padding: 0 12px;
   font-size: 13px;
   color: var(--ink-3);
+}
+
+@media (min-width: 701px) {
+  /* Kanban: one column per status, side by side, all the same height. */
+  .view-kanban {
+    grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
+    align-items: stretch;
+  }
+
+  /* Stacked: statuses run top to bottom, each a full-width band with its name in a
+     left-hand column. Each project is one full-width row: flag, client, project. */
+  .view-stacked {
+    --row-h: 36px;
+    gap: 10px;
+  }
+  .view-stacked .col {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    padding-bottom: 0;
+  }
+  .view-stacked .col-head {
+    height: auto;
+    align-items: flex-start;
+    padding: 0 12px;
+    border-bottom: 0;
+    border-right: 1px solid var(--rule);
+  }
+  /* The name sits level with the first row, and stays in view while a long group scrolls past. */
+  .view-stacked .col-head > * {
+    position: sticky;
+    top: 0;
+    height: var(--row-h);
+    line-height: var(--row-h);
+  }
+  .view-stacked .col-body > :last-child {
+    border-bottom: 0;
+  }
+  .view-stacked .cell {
+    gap: 12px;
+    padding: 0 14px;
+  }
+  /* The flag always takes its slot at the start of the row, so client names line up. */
+  .view-stacked .flag {
+    display: block;
+    order: 0;
+  }
+  .view-stacked .cell-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 16px;
+  }
+  .view-stacked .cell-main {
+    flex: 0 0 240px;
+  }
+  .view-stacked .cell-sub {
+    flex: 1 1 0;
+    font-size: 13px;
+  }
 }
 .dot {
   flex: none;

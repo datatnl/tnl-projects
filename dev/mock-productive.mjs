@@ -11,6 +11,9 @@ const ymd = (offset) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+/** Number fields: 434631 is Board order. */
+const NUMBER_FIELDS = ["434631"];
+
 const OPTIONS = {
   290673: [["514200", "Priority"], ["514201", "Active"], ["514202", "Regular"], ["514203", "Wait"], ["514930", "Sales"], ["514934", "Closed/Done"], ["515812", "Internal"]],
   292049: [["515567", "Needs Attention!"], ["515568", "WC/Holding"], ["515569", "Underway"], ["515570", "Completed"], ["557156", "Lost / Cancelled"]],
@@ -114,6 +117,10 @@ http
         let raw = "";
         for await (const chunk of req) raw += chunk;
         const attrs = JSON.parse(raw || "{}")?.data?.attributes || {};
+        // Like Productive: a number field must be sent as a number, not as text.
+        if (attrs.custom_fields && NUMBER_FIELDS.some((f) => f in attrs.custom_fields && typeof attrs.custom_fields[f] !== "number")) {
+          return send(res, 422, { errors: [{ status: "422", title: "Invalid custom field", detail: "value must be a number" }] });
+        }
         // Like Productive: custom_fields is replaced as a whole, so a key left out is lost.
         if (attrs.custom_fields) p.cf = { ...attrs.custom_fields };
         p.last = new Date().toISOString();

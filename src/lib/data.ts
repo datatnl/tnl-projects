@@ -59,7 +59,7 @@ async function optionsFor(def: FieldDef): Promise<{ options: FieldOption[]; live
 export async function loadFields(): Promise<FieldView[]> {
   return Promise.all(
     FIELDS.map(async (def) => {
-      const base = { key: def.key, label: def.label, type: def.type, editable: def.editable };
+      const base = { key: def.key, label: def.label, type: def.type, editable: def.editable, hidden: Boolean(def.hidden) };
       if (def.type !== "select") return { ...base, options: [], liveOptions: true };
       const { options, live } = await optionsFor(def);
       return { ...base, options, liveOptions: live };
@@ -70,7 +70,10 @@ export async function loadFields(): Promise<FieldView[]> {
 function valueOf(def: FieldDef, cf: CustomFields): Value {
   const raw = cf[def.productiveId];
   if (raw === undefined || raw === null || raw === "") return null;
-  if (def.type === "number") return typeof raw === "number" ? raw : Number(raw);
+  if (def.type === "number") {
+    const n = typeof raw === "number" ? raw : Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
   if (Array.isArray(raw)) return raw.length ? String(raw[0]) : null;
   return String(raw);
 }
@@ -137,7 +140,8 @@ export async function checkValue(def: FieldDef, value: unknown): Promise<{ ok: t
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, message: "Dates must look like 2027-01-31." };
     return { ok: true, value };
   }
-  const n = typeof value === "number" ? value : Number(value);
+  const numeric = typeof value === "number" || (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim()));
+  const n = numeric ? Number(value) : NaN;
   if (!Number.isFinite(n)) return { ok: false, message: "That is not a number." };
   return { ok: true, value: n };
 }

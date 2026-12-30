@@ -15,37 +15,55 @@ const VIEWS: { key: View; label: string }[] = [
 /** Which layout this browser last used. A screen preference, not project data. */
 const VIEW_KEY = "tnl-projects:view";
 
-/**
- * The stacked layout's grid, in whole pixels. Every band uses the same numbers, so
- * the lines between projects fall in exactly the same place from band to band.
- * Keep the two minimums and the 701px in step with globals.css.
- */
-interface StackGrid {
-  perRow: number;
-  cellW: number;
-  gutter: number;
-}
-const CELL_MIN = 180;
-const GUTTER_MIN = 132;
-const WIDE_QUERY = "(min-width: 701px)";
-
-function stackGridFor(boardWidth: number): StackGrid {
-  const inner = Math.floor(boardWidth) - 2; // a band's width, less its two borders
-  const perRow = Math.max(1, Math.floor((inner - GUTTER_MIN) / CELL_MIN));
-  const cellW = Math.floor((inner - GUTTER_MIN) / perRow);
-  // The status column takes up the few pixels left over, so every project is a whole number wide.
-  return { perRow, cellW, gutter: inner - perRow * cellW };
-}
-
-/** Marks the projects on the right edge and bottom row of a band, which carry no outer line. */
-function edgeClass(i: number, count: number, grid: StackGrid | null) {
-  if (!grid) return "";
-  const rowEnd = (i + 1) % grid.perRow === 0;
-  const lastRow = Math.floor(i / grid.perRow) === Math.floor((count - 1) / grid.perRow);
-  return `${rowEnd ? " is-row-end" : ""}${lastRow ? " is-last-row" : ""}`;
-}
 /** Below this width the detail cannot sit beside the board, so it opens as a full screen. Keep in step with globals.css. */
 const SHEET_QUERY = "(max-width: 1099px)";
+
+/**
+ * A project's place within its status is a whole number in Productive, lower first.
+ * Places are handed out this far apart, so dropping a project between two others
+ * usually means one save (the number halfway between) and not renumbering the group.
+ */
+const ORDER_STEP = 1024;
+
+/** At most this many saves run at once, so renumbering a long group stays well inside Productive's rate limit. */
+const MAX_SAVES = 4;
+let savesRunning = 0;
+const savesWaiting: (() => void)[] = [];
+function inSaveSlot<T>(job: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      savesRunning++;
+      job()
+        .then(resolve, reject)
+        .finally(() => {
+          savesRunning--;
+          savesWaiting.shift()?.();
+        });
+    };
+    if (savesRunning < MAX_SAVES) start();
+    else savesWaiting.push(start);
+  });
+}
+
+interface Row {
+  p: ProjectRow;
+  bucket: string;
+  flagged: boolean;
+}
+interface Group {
+  key: string;
+  label: string;
+  quiet: boolean;
+  tone: string;
+  /** The status written when a project is dropped here. Null clears it. */
+  moveSets: Value;
+  rows: Row[];
+}
+/** Where a dragged project would land: before the row at `index` of that group, or after the last. */
+interface Drop {
+  group: string;
+  index: number;
+}
 
 function pad(n: number) {
   return n < 10 ? `0${n}` : String(n);
@@ -75,18 +93,26 @@ function ago(iso: string | null) {
   return { date: fmtDay(d), days, text: days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago` };
 }
 
+/** Which row of a group the pointer is above the middle of. Equal to the row count when it is below them all. */
+function dropIndexAt(groupEl: HTMLElement, pointerY: number) {
+  const rows = Array.from(groupEl.querySelectorAll<HTMLElement>(".col-body > .cell"));
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i].getBoundingClientRect();
+    if (pointerY < r.top + r.height / 2) return i;
+  }
+  return rows.length;
+}
+
 export default function App() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [over, setOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [drop, setDrop] = useState<Drop | null>(null);
   const [saving, setSaving] = useState<Record<string, number>>({});
   const [view, setView] = useState<View>("stacked");
-  const [boardEl, setBoardEl] = useState<HTMLElement | null>(null);
-  const [grid, setGrid] = useState<StackGrid | null>(null);
 
   const dataRef = useRef<Payload | null>(null);
   const loadedAt = useRef(0);
@@ -94,6 +120,9 @@ export default function App() {
   const queues = useRef<Record<string, Promise<void>>>({});
   const lastFocus = useRef<HTMLElement | null>(null);
   const sideRef = useRef<HTMLElement | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const scrollBy = useRef(0);
+  const refocus = useRef<string | null>(null);
 
   const store = useCallback((next: Payload | null) => {
     dataRef.current = next;
@@ -144,26 +173,6 @@ export default function App() {
       /* no storage: the default layout stands */
     }
   }, []);
-  // Work out the stacked grid from the room there is, and again whenever that changes.
-  useLayoutEffect(() => {
-    if (!boardEl || view !== "stacked") {
-      setGrid(null);
-      return;
-    }
-    const measure = () => {
-      if (!window.matchMedia(WIDE_QUERY).matches) {
-        setGrid(null);
-        return;
-      }
-      const next = stackGridFor(boardEl.clientWidth);
-      setGrid((cur) => (cur && cur.perRow === next.perRow && cur.cellW === next.cellW && cur.gutter === next.gutter ? cur : next));
-    };
-    measure();
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(boardEl);
-    return () => watcher.disconnect();
-  }, [boardEl, view]);
-
   const chooseView = useCallback((next: View) => {
     setView(next);
     try {
@@ -197,23 +206,33 @@ export default function App() {
     [store],
   );
 
-  /** Changes one field on one project. Shows the change at once, then saves it to Productive. */
+  /**
+   * Changes one or more fields on one project. Shows the change at once, then saves it
+   * to Productive as a single write. If the save fails, the fields go back to what they were.
+   */
   const change = useCallback(
-    (id: string, field: string, value: Value) => {
+    (id: string, changes: Record<string, Value>) => {
       const prev = dataRef.current?.projects.find((p) => p.id === id);
-      if (!prev || prev.values[field] === value) return;
-      const before = prev.values[field];
-      patchRow(id, (p) => ({ ...p, values: { ...p.values, [field]: value } }));
+      if (!prev) return;
+      const before: Record<string, Value> = {};
+      const next: Record<string, Value> = {};
+      for (const [key, value] of Object.entries(changes)) {
+        if ((prev.values[key] ?? null) === value) continue;
+        before[key] = prev.values[key] ?? null;
+        next[key] = value;
+      }
+      const keys = Object.keys(next);
+      if (keys.length === 0) return;
+
+      patchRow(id, (p) => ({ ...p, values: { ...p.values, ...next } }));
       setSaving((s) => ({ ...s, [id]: (s[id] || 0) + 1 }));
 
-      // One write at a time per project: each write reads the project's fields
-      // first, so two at once could undo each other.
-      const run = async () => {
+      const save = async () => {
         try {
           const res = await fetch(`/api/projects/${id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ field, value }),
+            body: JSON.stringify({ changes: next }),
           });
           if (res.status === 401) {
             window.location.assign("/login");
@@ -222,18 +241,21 @@ export default function App() {
           const body = await res.json().catch(() => null);
           if (!res.ok) throw new Error(body?.message || "Productive did not save the change.");
           const saved = (body as { project: ProjectRow }).project;
-          patchRow(id, (p) => ({
-            ...p,
-            values: { ...p.values, [field]: saved.values[field] },
-            lastActivityAt: saved.lastActivityAt || p.lastActivityAt,
-          }));
+          patchRow(id, (p) => {
+            const values = { ...p.values };
+            for (const key of keys) values[key] = saved.values[key] ?? null;
+            return { ...p, values, lastActivityAt: saved.lastActivityAt || p.lastActivityAt };
+          });
         } catch (e) {
-          patchRow(id, (p) => ({ ...p, values: { ...p.values, [field]: before } }));
+          patchRow(id, (p) => ({ ...p, values: { ...p.values, ...before } }));
           setToast(`Not saved. ${e instanceof Error ? e.message : "Try again."}`);
         } finally {
           setSaving((s) => ({ ...s, [id]: Math.max(0, (s[id] || 1) - 1) }));
         }
       };
+      // One write at a time per project: each write reads the project's fields
+      // first, so two at once could undo each other.
+      const run = () => inSaveSlot(save);
       queues.current[id] = (queues.current[id] || Promise.resolve()).then(run, run);
     },
     [patchRow],
@@ -268,8 +290,33 @@ export default function App() {
     if (sideRef.current) sideRef.current.scrollTop = 0;
   }, [selected]);
 
+  // A long list scrolls inside the left pane. While a project is being dragged, holding it
+  // near the pane's top or bottom edge scrolls the list, so any row can be reached.
+  useEffect(() => {
+    if (!dragging) {
+      scrollBy.current = 0;
+      return;
+    }
+    let frame = 0;
+    const tick = () => {
+      if (mainRef.current && scrollBy.current) mainRef.current.scrollTop += scrollBy.current;
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+
   const glance = data?.glance;
-  const groups = useMemo(() => {
+  const orderKey = glance?.orderField || "";
+  const placeOf = useCallback(
+    (p: ProjectRow) => {
+      const v = orderKey ? p.values[orderKey] : null;
+      return typeof v === "number" ? v : null;
+    },
+    [orderKey],
+  );
+
+  const groups = useMemo<Group[]>(() => {
     if (!data || !glance) return [];
     const bucketOf = (p: ProjectRow) => {
       const v = p.values[glance.field];
@@ -280,11 +327,19 @@ export default function App() {
       const v = p.values[glance.attention.field];
       return typeof v === "string" && glance.attention.options.includes(v);
     };
-    // Alphabetical, so a project keeps its place from one visit to the next.
+    const byName = (a: ProjectRow, b: ProjectRow) =>
+      a.client.localeCompare(b.client, "en", { sensitivity: "base" }) || a.sub.localeCompare(b.sub, "en", { sensitivity: "base" });
+    // Projects that have been given a place come first, in that order. The rest follow by name.
     const rows = [...data.projects]
-      .sort((a, b) => a.client.localeCompare(b.client, "en", { sensitivity: "base" }) || a.sub.localeCompare(b.sub, "en", { sensitivity: "base" }))
+      .sort((a, b) => {
+        const pa = placeOf(a);
+        const pb = placeOf(b);
+        if (pa !== null && pb !== null) return pa - pb || byName(a, b);
+        if (pa !== null || pb !== null) return pa !== null ? -1 : 1;
+        return byName(a, b);
+      })
       .map((p) => ({ p, bucket: bucketOf(p), flagged: isFlagged(p) }));
-    const out = glance.buckets.map((b) => ({
+    const out: Group[] = glance.buckets.map((b) => ({
       key: b.key,
       label: b.label,
       quiet: Boolean(b.quiet),
@@ -295,7 +350,86 @@ export default function App() {
     const unset = rows.filter((r) => r.bucket === UNSET);
     if (unset.length) out.push({ key: UNSET, label: glance.unsetLabel, quiet: false, tone: "none", moveSets: null, rows: unset });
     return out;
-  }, [data, glance]);
+  }, [data, glance, placeOf]);
+
+  /**
+   * Puts a project at a place in a group: before the row now at `index`, or last when
+   * `index` is the row count. Moving to another group also changes the project's status.
+   */
+  const moveTo = useCallback(
+    (id: string, groupKey: string, index: number) => {
+      if (!glance) return;
+      const target = groups.find((g) => g.key === groupKey);
+      const moved = groups.flatMap((g) => g.rows).find((r) => r.p.id === id);
+      if (!target || !moved) return;
+      const statusChange: Record<string, Value> = moved.bucket === groupKey ? {} : { [glance.field]: target.moveSets };
+      if (!orderKey) {
+        change(id, statusChange);
+        return;
+      }
+
+      // Work on the group as it will be without the moved project in it.
+      const from = target.rows.findIndex((r) => r.p.id === id);
+      if (from >= 0 && (index === from || index === from + 1)) return; // dropped where it already was
+      const others = target.rows.filter((r) => r.p.id !== id).map((r) => r.p);
+      const at = Math.max(0, Math.min(others.length, from >= 0 && index > from ? index - 1 : index));
+
+      // When the others all have distinct places, the moved project takes a number between its new neighbours.
+      const places = others.map(placeOf);
+      const tidy = places.every((v, i) => v !== null && (i === 0 || v > (places[i - 1] as number)));
+      let place: number | null = null;
+      if (tidy) {
+        const above = at > 0 ? (places[at - 1] as number) : null;
+        const below = at < others.length ? (places[at] as number) : null;
+        if (above === null && below === null) place = ORDER_STEP;
+        else if (below === null) place = (above as number) + ORDER_STEP;
+        else {
+          const mid = Math.floor(((above ?? 0) + below) / 2);
+          if (mid > (above ?? 0) && mid < below) place = mid;
+        }
+      }
+      if (place !== null) {
+        change(id, { ...statusChange, [orderKey]: place });
+        return;
+      }
+
+      // Otherwise give the whole group fresh, evenly spaced places. This happens the first
+      // time a group is rearranged, and again only if one gap gets used up.
+      const final = [...others.slice(0, at), moved.p, ...others.slice(at)];
+      final.forEach((p, i) => {
+        change(p.id, { ...(p.id === id ? statusChange : {}), [orderKey]: (i + 1) * ORDER_STEP });
+      });
+    },
+    [glance, groups, orderKey, placeOf, change],
+  );
+
+  // After a keyboard move the row is redrawn in its new place, which drops focus. Put it back.
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    const el = document.querySelector<HTMLElement>(`.cell[data-id="${refocus.current}"]`);
+    refocus.current = null;
+    el?.focus();
+  });
+
+  const onCellKey = (e: React.KeyboardEvent<HTMLElement>, g: Group, i: number, id: string) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      select(id, e.currentTarget);
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const up = e.key === "ArrowUp";
+    if (e.altKey) {
+      // Alt with an arrow moves the project one place, the keyboard's version of a drag.
+      if (up ? i === 0 : i === g.rows.length - 1) return;
+      refocus.current = id;
+      moveTo(id, g.key, up ? i - 1 : i + 2);
+      return;
+    }
+    const cells = Array.from(document.querySelectorAll<HTMLElement>(".board .cell[data-id]"));
+    cells[cells.indexOf(e.currentTarget) + (up ? -1 : 1)]?.focus();
+  };
 
   const selectedProject = selected ? data?.projects.find((p) => p.id === selected) || null : null;
   const savingCount = Object.values(saving).reduce((a, b) => a + b, 0);
@@ -329,8 +463,19 @@ export default function App() {
       </header>
 
       <div className={`shell${selectedProject ? " has-selection" : ""}`}>
-        <main className="main">
-          {!data && loading && <Skeleton view={view} grid={grid} boardRef={setBoardEl} />}
+        <main
+          className="main"
+          ref={mainRef}
+          onDragOver={(e) => {
+            if (!dragging) return;
+            const pane = e.currentTarget.getBoundingClientRect();
+            const edge = 56;
+            const above = pane.top + edge - e.clientY;
+            const below = e.clientY - (pane.bottom - edge);
+            scrollBy.current = above > 0 ? -Math.min(16, Math.ceil(above / 3)) : below > 0 ? Math.min(16, Math.ceil(below / 3)) : 0;
+          }}
+        >
+          {!data && loading && <Skeleton view={view} />}
 
           {!data && !loading && error && (
             <section className="panel">
@@ -346,82 +491,100 @@ export default function App() {
 
           {data && glance && (
             <>
-              <section
-                ref={setBoardEl}
-                className={`board view-${view}${grid ? " is-measured" : ""}`}
-                aria-label="Projects by status"
-                style={boardStyle(groups.length, grid)}
-              >
-                {groups.map((g) => (
-                  <div
-                    key={g.key}
-                    className={`col tone-${g.tone}${over === g.key ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (over !== g.key) setOver(g.key);
-                    }}
-                    onDragLeave={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setOver(null);
-                      // A dropped project is redrawn in its new column before the browser sends
-                      // "dragend" to the old one, so that event never arrives. Clear the drag here.
-                      setDragging(null);
-                      const id = e.dataTransfer.getData("text/plain");
-                      const row = groups.flatMap((x) => x.rows).find((r) => r.p.id === id);
-                      if (row && row.bucket !== g.key) change(id, glance.field, g.moveSets);
-                    }}
-                  >
-                    <div className="col-head">
-                      <h2>{g.label}</h2>
-                      <span className="count">{g.rows.length}</span>
+              <section className={`board view-${view}`} aria-label="Projects by status" style={{ "--cols": groups.length } as React.CSSProperties}>
+                {groups.map((g) => {
+                  // The line that shows where a dragged project would land. None where it already sits.
+                  const here = drop && drop.group === g.key ? drop.index : -1;
+                  const from = dragging ? g.rows.findIndex((r) => r.p.id === dragging) : -1;
+                  const mark = here >= 0 && !(from >= 0 && (here === from || here === from + 1)) ? here : -1;
+                  // Browsers send "dragenter" when the pointer crosses onto a new element and "dragover"
+                  // while it stays on one, so the landing place is worked out on both.
+                  const track = (e: React.DragEvent<HTMLDivElement>) => {
+                    if (!dragging) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    const index = dropIndexAt(e.currentTarget, e.clientY);
+                    setDrop((cur) => (cur && cur.group === g.key && cur.index === index ? cur : { group: g.key, index }));
+                  };
+                  return (
+                    <div
+                      key={g.key}
+                      className={`col tone-${g.tone}${mark >= 0 ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
+                      onDragEnter={track}
+                      onDragOver={track}
+                      onDragLeave={(e) => {
+                        // Leaving one row for another inside the group is not leaving the group. Some
+                        // browsers do not say where the pointer went, so fall back to where it is.
+                        const to = e.relatedTarget as Node | null;
+                        const box = e.currentTarget.getBoundingClientRect();
+                        const stillInside = to
+                          ? e.currentTarget.contains(to)
+                          : e.clientX > box.left && e.clientX < box.right && e.clientY > box.top && e.clientY < box.bottom;
+                        if (!stillInside) setDrop((cur) => (cur && cur.group === g.key ? null : cur));
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const id = e.dataTransfer.getData("text/plain");
+                        const index = dropIndexAt(e.currentTarget, e.clientY);
+                        // A dropped project is redrawn in its new place before the browser sends
+                        // "dragend" to the old one, so that event never arrives. Clear the drag here.
+                        setDrop(null);
+                        setDragging(null);
+                        if (id) moveTo(id, g.key, index);
+                      }}
+                    >
+                      <div className="col-head">
+                        <h2>{g.label}</h2>
+                        <span className="count">{g.rows.length}</span>
+                      </div>
+                      <div className="col-body">
+                        {g.rows.map(({ p, flagged }, i) => (
+                          <div
+                            key={p.id}
+                            data-id={p.id}
+                            role="button"
+                            tabIndex={0}
+                            draggable
+                            aria-pressed={selected === p.id}
+                            className={`cell${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}${dragging === p.id ? " is-dragging" : ""}${
+                              mark === i ? " is-drop-before" : ""
+                            }${mark === g.rows.length && i === g.rows.length - 1 ? " is-drop-after" : ""}`}
+                            title={p.client === p.sub ? p.client : `${p.client}, ${p.sub}`}
+                            onClick={(e) => select(p.id, e.currentTarget)}
+                            onKeyDown={(e) => onCellKey(e, g, i, p.id)}
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData("text/plain", p.id);
+                              e.dataTransfer.effectAllowed = "move";
+                              setDragging(p.id);
+                            }}
+                            onDragEnd={() => {
+                              setDrop(null);
+                              setDragging(null);
+                            }}
+                          >
+                            <span
+                              className={`flag${flagged ? " is-on" : ""}`}
+                              role={flagged ? "img" : undefined}
+                              aria-label={flagged ? glance.attention.label : undefined}
+                              aria-hidden={flagged ? undefined : true}
+                            />
+                            <span className="cell-text">
+                              <span className="cell-main">{p.client}</span>
+                              <span className="cell-sub">{p.client === p.sub ? "\u00a0" : p.sub}</span>
+                            </span>
+                          </div>
+                        ))}
+                        {g.rows.length === 0 && <div className="cell-empty">None</div>}
+                      </div>
                     </div>
-                    <div className="col-body">
-                      {g.rows.map(({ p, flagged }, i) => (
-                        <div
-                          key={p.id}
-                          role="button"
-                          tabIndex={0}
-                          draggable
-                          aria-pressed={selected === p.id}
-                          className={`cell${edgeClass(i, g.rows.length, grid)}${selected === p.id ? " is-open" : ""}${saving[p.id] ? " is-saving" : ""}${dragging === p.id ? " is-dragging" : ""}`}
-                          title={p.client === p.sub ? p.client : `${p.client}, ${p.sub}`}
-                          onClick={(e) => select(p.id, e.currentTarget)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              select(p.id, e.currentTarget);
-                            }
-                          }}
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData("text/plain", p.id);
-                            e.dataTransfer.effectAllowed = "move";
-                            setDragging(p.id);
-                          }}
-                          onDragEnd={() => {
-                            setOver(null);
-                            setDragging(null);
-                          }}
-                        >
-                          <span className="cell-text">
-                            <span className="cell-main">{p.client}</span>
-                            <span className="cell-sub">{p.client === p.sub ? "\u00a0" : p.sub}</span>
-                          </span>
-                          {flagged && <span className="dot" role="img" aria-label={glance.attention.label} />}
-                        </div>
-                      ))}
-                      {g.rows.length === 0 && <div className="cell-empty">None</div>}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </section>
               <p className="legend">
                 <span className="dot" aria-hidden="true" />
                 <span>
                   {glance.attention.label} in Productive.{" "}
-                  <span className="hint-drag">Drag a project into another status to move it. Click one to see its detail.</span>
+                  <span className="hint-drag">Drag a project to change its place or its status. Click one to see its detail.</span>
                   <span className="hint-tap">Tap a project to see its detail and change its status.</span>
                 </span>
               </p>
@@ -436,7 +599,16 @@ export default function App() {
               project={selectedProject}
               fields={data.fields}
               saving={Boolean(saving[selectedProject.id])}
-              onChange={(field, value) => change(selectedProject.id, field, value)}
+              onChange={(field, value) => {
+                const changes: Record<string, Value> = { [field]: value };
+                // A status changed here, and not by dragging, has no chosen place. Clearing the
+                // place sends the project to the end of its new group, saved in the same write.
+                if (glance && orderKey && field === glance.field) {
+                  const groupOf = (v: Value) => glance.buckets.find((b) => typeof v === "string" && b.options.includes(v))?.key ?? UNSET;
+                  if (groupOf(value) !== groupOf(selectedProject.values[glance.field] ?? null)) changes[orderKey] = null;
+                }
+                change(selectedProject.id, changes);
+              }}
               onBack={clear}
             />
           ) : (
@@ -463,22 +635,9 @@ function titleFor(e: ApiError) {
   return "Projects could not be loaded";
 }
 
-function boardStyle(groupCount: number, grid: StackGrid | null) {
-  return {
-    "--cols": groupCount,
-    ...(grid ? { "--per-row": grid.perRow, "--cell-w": `${grid.cellW}px`, "--gutter": `${grid.gutter}px` } : {}),
-  } as React.CSSProperties;
-}
-
-function Skeleton({ view, grid, boardRef }: { view: View; grid: StackGrid | null; boardRef: (el: HTMLElement | null) => void }) {
+function Skeleton({ view }: { view: View }) {
   return (
-    <section
-      ref={boardRef}
-      className={`board view-${view}${grid ? " is-measured" : ""}`}
-      aria-busy="true"
-      aria-label="Loading projects"
-      style={boardStyle(4, grid)}
-    >
+    <section className={`board view-${view}`} aria-busy="true" aria-label="Loading projects" style={{ "--cols": 4 } as React.CSSProperties}>
       {[6, 3, 9, 5].map((n, i) => (
         <div className="col tone-none" key={i}>
           <div className="col-head">
@@ -486,8 +645,8 @@ function Skeleton({ view, grid, boardRef }: { view: View; grid: StackGrid | null
           </div>
           <div className="col-body">
             {Array.from({ length: n }).map((_, j) => (
-              <div className={`cell is-skeleton${edgeClass(j, n, grid)}`} key={j}>
-                <span className="sk sk-line" style={{ width: `${48 + ((i * 37 + j * 53) % 40)}%` }} />
+              <div className="cell is-skeleton" key={j}>
+                <span className="sk sk-line" style={{ width: `${28 + ((i * 37 + j * 53) % 30)}%` }} />
               </div>
             ))}
           </div>
@@ -572,9 +731,11 @@ function Detail({
       </p>
 
       <section className="fields" aria-label="Fields">
-        {fields.map((f) => (
-          <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
-        ))}
+        {fields
+          .filter((f) => !f.hidden)
+          .map((f) => (
+            <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
+          ))}
         <p className="save-note" aria-live="polite">
           {saving ? "Saving to Productive" : "Changes save straight to Productive."}
         </p>
