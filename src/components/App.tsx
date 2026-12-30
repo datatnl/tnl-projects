@@ -16,6 +16,19 @@ const VIEWS: { key: View; label: string }[] = [
 const VIEW_KEY = "tnl-projects:view";
 /** Which sections this browser has collapsed. Also a screen preference. One set, used by both layouts. */
 const COLLAPSED_KEY = "tnl-projects:collapsed";
+/** Which sections this browser shows with the flagged projects first. A way of looking, so also a screen preference. */
+const ATTENTION_FIRST_KEY = "tnl-projects:attention-first";
+/** How wide this browser has made the detail panel. Keep the default and limits in step with globals.css. */
+const SIDE_KEY = "tnl-projects:side-width";
+const SIDE_DEFAULT = 380;
+const SIDE_MIN = 300;
+const SIDE_MAX = 800;
+/** The board always keeps at least this much width, however wide the panel is dragged. */
+const MAIN_MIN = 480;
+function clampSide(width: number) {
+  const room = typeof window === "undefined" ? SIDE_MAX : window.innerWidth - MAIN_MIN;
+  return Math.round(Math.max(SIDE_MIN, Math.min(SIDE_MAX, room, width)));
+}
 
 /** Below this width the detail cannot sit beside the board, so it opens as a full screen. Keep in step with globals.css. */
 const SHEET_QUERY = "(max-width: 1099px)";
@@ -59,7 +72,13 @@ interface Group {
   tone: string;
   /** The status written when a project is dropped here. Null clears it. */
   moveSets: Value;
+  /** The projects in the order they are shown. */
   rows: Row[];
+  /** The projects in their own order: by place, then by name. The same as `rows` unless the section is sorted. */
+  base: Row[];
+  /** Shown with the flagged projects first. */
+  sorted: boolean;
+  flaggedCount: number;
 }
 /** Where a dragged project would land: before the row at `index` of that group, or after the last. */
 interface Drop {
@@ -116,6 +135,9 @@ export default function App() {
   const [saving, setSaving] = useState<Record<string, number>>({});
   const [view, setView] = useState<View>("stacked");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [attentionFirst, setAttentionFirst] = useState<Record<string, boolean>>({});
+  const [sideW, setSideW] = useState(SIDE_DEFAULT);
+  const [resizing, setResizing] = useState(false);
 
   const dataRef = useRef<Payload | null>(null);
   const loadedAt = useRef(0);
@@ -125,6 +147,7 @@ export default function App() {
   const sideRef = useRef<HTMLElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   const scrollBy = useRef(0);
+  const grabOffset = useRef(0);
   const refocus = useRef<string | null>(null);
 
   const store = useCallback((next: Payload | null) => {
@@ -185,6 +208,39 @@ export default function App() {
       /* no storage, or not what was expected: every section starts open */
     }
   }, []);
+  // And for which sections show their flagged projects first, and how wide the detail panel is.
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(ATTENTION_FIRST_KEY) || "[]");
+      if (Array.isArray(saved)) setAttentionFirst(Object.fromEntries(saved.filter((k) => typeof k === "string").map((k) => [k, true])));
+      const width = Number(window.localStorage.getItem(SIDE_KEY));
+      if (Number.isFinite(width) && width > 0) setSideW(clampSide(width));
+    } catch {
+      /* no storage: nothing is sorted and the panel is its usual width */
+    }
+  }, []);
+  const toggleSort = useCallback((key: string) => {
+    setAttentionFirst((cur) => {
+      const next = { ...cur, [key]: !cur[key] };
+      try {
+        window.localStorage.setItem(ATTENTION_FIRST_KEY, JSON.stringify(Object.keys(next).filter((k) => next[k])));
+      } catch {
+        /* no storage: the choice lasts until the page is reloaded */
+      }
+      return next;
+    });
+  }, []);
+  /** Sets the detail panel's width and remembers it. */
+  const commitSide = useCallback((width: number) => {
+    const next = clampSide(width);
+    setSideW(next);
+    try {
+      window.localStorage.setItem(SIDE_KEY, String(next));
+    } catch {
+      /* no storage: the width lasts until the page is reloaded */
+    }
+  }, []);
+
   const toggleGroup = useCallback((key: string) => {
     setCollapsed((cur) => {
       const next = { ...cur, [key]: !cur[key] };
@@ -363,18 +419,17 @@ export default function App() {
         return byName(a, b);
       })
       .map((p) => ({ p, bucket: bucketOf(p), flagged: isFlagged(p) }));
-    const out: Group[] = glance.buckets.map((b) => ({
-      key: b.key,
-      label: b.label,
-      quiet: Boolean(b.quiet),
-      tone: b.tone || "none",
-      moveSets: b.moveSets as Value,
-      rows: rows.filter((r) => r.bucket === b.key),
-    }));
-    const unset = rows.filter((r) => r.bucket === UNSET);
-    if (unset.length) out.push({ key: UNSET, label: glance.unsetLabel, quiet: false, tone: "none", moveSets: null, rows: unset });
+    const make = (key: string, label: string, quiet: boolean, tone: string, moveSets: Value): Group => {
+      const base = rows.filter((r) => r.bucket === key);
+      const sorted = Boolean(attentionFirst[key]);
+      // Sorting is only a way of showing the section: flagged projects first, each part in its own order.
+      const shown = sorted ? [...base.filter((r) => r.flagged), ...base.filter((r) => !r.flagged)] : base;
+      return { key, label, quiet, tone, moveSets, rows: shown, base, sorted, flaggedCount: base.filter((r) => r.flagged).length };
+    };
+    const out = glance.buckets.map((b) => make(b.key, b.label, Boolean(b.quiet), b.tone || "none", b.moveSets as Value));
+    if (rows.some((r) => r.bucket === UNSET)) out.push(make(UNSET, glance.unsetLabel, false, "none", null));
     return out;
-  }, [data, glance, placeOf]);
+  }, [data, glance, placeOf, attentionFirst]);
 
   /**
    * Puts a project at a place in a group: before the row now at `index`, or last when
@@ -392,11 +447,25 @@ export default function App() {
         return;
       }
 
-      // Work on the group as it will be without the moved project in it.
-      const from = target.rows.findIndex((r) => r.p.id === id);
-      if (from >= 0 && (index === from || index === from + 1)) return; // dropped where it already was
-      const others = target.rows.filter((r) => r.p.id !== id).map((r) => r.p);
-      const at = Math.max(0, Math.min(others.length, from >= 0 && index > from ? index - 1 : index));
+      // In a sorted section a project can only move among its own kind: flagged with flagged,
+      // the rest with the rest. `lane` is the rows it can sit between, as they are shown.
+      const lane = target.sorted ? target.rows.filter((r) => r.flagged === moved.flagged) : target.rows;
+      const laneStart = target.sorted && !moved.flagged ? target.flaggedCount : 0;
+      const li = Math.max(0, Math.min(lane.length, index - laneStart));
+      const from = lane.findIndex((r) => r.p.id === id);
+      if (from >= 0 && (li === from || li === from + 1)) return; // dropped where it already was
+      const laneOthers = lane.filter((r) => r.p.id !== id).map((r) => r.p);
+      const laneAt = Math.max(0, Math.min(laneOthers.length, from >= 0 && li > from ? li - 1 : li));
+
+      // Places are worked out on the section's own order, without the moved project in it.
+      // When the section is sorted, that means slotting the project in next to its new neighbour of the same kind.
+      const others = target.base.filter((r) => r.p.id !== id).map((r) => r.p);
+      let at = laneAt;
+      if (target.sorted) {
+        if (laneAt > 0) at = others.indexOf(laneOthers[laneAt - 1]) + 1;
+        else if (laneOthers.length > 0) at = others.indexOf(laneOthers[0]);
+        else at = moved.flagged ? 0 : others.length;
+      }
 
       // When the others all have distinct places, the moved project takes a number between its new neighbours.
       const places = others.map(placeOf);
@@ -474,6 +543,7 @@ export default function App() {
   };
 
   const selectedProject = selected ? data?.projects.find((p) => p.id === selected) || null : null;
+  const dragged = dragging ? groups.flatMap((g) => g.rows).find((r) => r.p.id === dragging) || null : null;
   const savingCount = Object.values(saving).reduce((a, b) => a + b, 0);
 
   return (
@@ -504,7 +574,10 @@ export default function App() {
         </button>
       </header>
 
-      <div className={`shell${selectedProject ? " has-selection" : ""}`}>
+      <div
+        className={`shell${selectedProject ? " has-selection" : ""}${resizing ? " is-resizing" : ""}`}
+        style={{ "--side-w": `${sideW}px` } as React.CSSProperties}
+      >
         <main
           className="main"
           ref={mainRef}
@@ -546,6 +619,13 @@ export default function App() {
               >
                 {groups.map((g) => {
                   const isCollapsed = Boolean(collapsed[g.key]);
+                  // In a sorted section the landing place is held inside the dragged project's own part.
+                  const landing = (el: HTMLElement, y: number) => {
+                    if (isCollapsed) return g.rows.length;
+                    const raw = dropIndexAt(el, y);
+                    if (!g.sorted || !dragged) return raw;
+                    return dragged.flagged ? Math.min(raw, g.flaggedCount) : Math.max(raw, g.flaggedCount);
+                  };
                   // The line that shows where a dragged project would land. None where it already sits.
                   const here = drop && drop.group === g.key ? drop.index : -1;
                   const from = dragging ? g.rows.findIndex((r) => r.p.id === dragging) : -1;
@@ -557,7 +637,7 @@ export default function App() {
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
                     // A collapsed section has no rows to aim at, so the whole of it is one target.
-                    const index = isCollapsed ? g.rows.length : dropIndexAt(e.currentTarget, e.clientY);
+                    const index = landing(e.currentTarget, e.clientY);
                     setDrop((cur) => (cur && cur.group === g.key && cur.index === index ? cur : { group: g.key, index }));
                   };
                   return (
@@ -579,7 +659,7 @@ export default function App() {
                       onDrop={(e) => {
                         e.preventDefault();
                         const id = e.dataTransfer.getData("text/plain");
-                        const index = dropIndexAt(e.currentTarget, e.clientY);
+                        const index = landing(e.currentTarget, e.clientY);
                         // A dropped project is redrawn in its new place before the browser sends
                         // "dragend" to the old one, so that event never arrives. Clear the drag here.
                         setDrop(null);
@@ -608,6 +688,19 @@ export default function App() {
                             <span className="count">{g.rows.length}</span>
                           </button>
                         </h2>
+                        <button
+                          type="button"
+                          className="col-sort"
+                          aria-pressed={g.sorted}
+                          aria-label={`${glance.attention.label} first in ${g.label}`}
+                          title={g.sorted ? "Red dots first: on. Click to go back to your own order." : "Show red dots first"}
+                          onClick={() => toggleSort(g.key)}
+                        >
+                          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                            <circle className="col-sort-dot" cx="4.75" cy="8" r="2.5" />
+                            <path d="M11.25 12.25v-8.5M8.5 6.5l2.75-2.75L14 6.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
                       </div>
                       <div className="col-body" id={`group-${g.key}`} hidden={isCollapsed}>
                         {!isCollapsed && g.rows.map(({ p, flagged }, i) => (
@@ -684,6 +777,46 @@ export default function App() {
             </div>
           )}
         </aside>
+
+        {/* The panel's left edge. Drag it, or use the arrow keys, to change the panel's width. Double-click to reset. */}
+        <div
+          className={`side-grip${resizing ? " is-active" : ""}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Width of the detail panel"
+          aria-valuemin={SIDE_MIN}
+          aria-valuemax={SIDE_MAX}
+          aria-valuenow={sideW}
+          tabIndex={0}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            // Remember where on the handle it was grabbed, so the edge does not jump to the pointer.
+            // The width on screen can be less than the saved one in a narrow window, so start from what is shown.
+            grabOffset.current = window.innerWidth - e.clientX - clampSide(sideW);
+            setResizing(true);
+          }}
+          onPointerMove={(e) => {
+            if (resizing) setSideW(clampSide(window.innerWidth - e.clientX - grabOffset.current));
+          }}
+          onPointerUp={(e) => {
+            if (!resizing) return;
+            e.currentTarget.releasePointerCapture(e.pointerId);
+            setResizing(false);
+            commitSide(window.innerWidth - e.clientX - grabOffset.current);
+          }}
+          onPointerCancel={() => setResizing(false)}
+          onDoubleClick={() => commitSide(SIDE_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft") commitSide(sideW + 16);
+            else if (e.key === "ArrowRight") commitSide(sideW - 16);
+            else if (e.key === "Home") commitSide(SIDE_DEFAULT);
+            else return;
+            e.preventDefault();
+          }}
+        />
       </div>
 
       <div className="toast" role="status" aria-live="polite" hidden={!toast}>

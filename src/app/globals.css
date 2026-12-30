@@ -146,10 +146,45 @@ a {
 }
 
 /* Two panes: the board, and the sidebar beside it */
+/* --side-w is the width the panel has been dragged to (App.tsx). The board always keeps 480px. */
 .shell {
+  --side-used: min(var(--side-w), calc(100vw - 480px));
+  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--side-w);
+  grid-template-columns: minmax(0, 1fr) var(--side-used);
   height: calc(100dvh - var(--bar-h));
+}
+.shell.is-resizing {
+  user-select: none;
+}
+/* The panel's left edge. Drag it to change the panel's width. */
+.side-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(var(--side-used) - 4px);
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.side-grip::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.12s ease;
+}
+.side-grip:hover::after,
+.side-grip.is-active::after,
+.side-grip:focus-visible::after {
+  background: var(--accent);
+}
+.side-grip:focus-visible {
+  outline: none;
 }
 .main {
   min-width: 0;
@@ -225,7 +260,7 @@ a {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px 0 8px;
+  padding: 0 6px 0 8px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -268,6 +303,40 @@ a {
 .col-toggle .count {
   flex: none;
   color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+}
+/* Shows a section's flagged projects first. Lit when it is on. */
+.col-sort {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--tone) 30%, var(--ink-3));
+  cursor: pointer;
+}
+.col-sort:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink);
+}
+.col-sort:focus-visible {
+  outline-offset: -2px;
+}
+.col-sort-dot {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+.col-sort[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  color: var(--ink);
+}
+.col-sort[aria-pressed="true"] .col-sort-dot {
+  fill: var(--crit);
+  stroke: var(--crit);
+}
+.col.is-collapsed .col-sort {
+  display: none;
 }
 /* A collapsed section is its heading and nothing else. It still takes a dropped project. */
 .col.is-collapsed {
@@ -412,7 +481,7 @@ a {
   }
   .view-stacked .col {
     display: grid;
-    grid-template-columns: 132px minmax(0, 1fr);
+    grid-template-columns: 152px minmax(0, 1fr);
     padding-bottom: 0;
   }
   .view-stacked .col-head {
@@ -422,7 +491,8 @@ a {
     border-right: 1px solid var(--rule);
   }
   /* The name sits level with the first row, and stays in view while a long group scrolls past. */
-  .view-stacked .col-head h2 {
+  .view-stacked .col-head h2,
+  .view-stacked .col-head .col-sort {
     position: sticky;
     top: 0;
     height: var(--row-h);
@@ -447,8 +517,9 @@ a {
     align-items: baseline;
     gap: 16px;
   }
+  /* Shrinks, the same in every row, when the detail panel is dragged wide. */
   .view-stacked .cell-main {
-    flex: 0 0 240px;
+    flex: 0 1 240px;
   }
   .view-stacked .cell-sub {
     flex: 1 1 0;
@@ -785,6 +856,9 @@ a {
   }
   .side-back {
     display: block;
+  }
+  .side-grip {
+    display: none;
   }
   .view-kanban {
     overflow-x: auto;
