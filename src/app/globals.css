@@ -356,15 +356,18 @@ a {
   align-items: center;
   gap: 8px;
   height: var(--row-h);
-  padding: 0 12px;
+  padding: 0 0 0 12px;
   border-bottom: 1px solid var(--rule);
   cursor: pointer;
   user-select: none;
 }
 /* The row itself is the thing under the pointer, not the text inside it, which keeps
-   drag events to one per row. */
+   drag events to one per row. The dot at the end is the one exception. */
 .cell > * {
   pointer-events: none;
+}
+.cell > .flag {
+  pointer-events: auto;
 }
 .cell:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
@@ -399,19 +402,39 @@ a {
 .cell.is-drop-after::after {
   bottom: -1px;
 }
-/* The red dot for a project flagged in Productive. */
+/* The dot: its own small section at the end of every row. Click it to say a project
+   needs attention, click again to clear it. Off, it is a faint dotted ring. */
 .flag {
   flex: none;
-  order: 2;
-  width: 7px;
-  height: 7px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  padding: 0;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: transparent;
+  cursor: pointer;
+}
+.flag:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.flag:focus-visible {
+  outline-offset: -2px;
+}
+.flag-dot {
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
+  border: 1px dotted color-mix(in srgb, var(--ink-3) 50%, transparent);
 }
-.flag.is-on {
+.flag:hover .flag-dot {
+  border-color: var(--ink-2);
+}
+.flag.is-on .flag-dot {
+  border: 0;
   background: var(--crit);
-}
-.flag:not(.is-on) {
-  display: none;
 }
 .cell-text {
   flex: 1;
@@ -505,12 +528,10 @@ a {
   }
   .view-stacked .cell {
     gap: 12px;
-    padding: 0 14px;
+    padding: 0 0 0 14px;
   }
-  /* The flag always takes its slot at the start of the row, so client names line up. */
   .view-stacked .flag {
-    display: block;
-    order: 0;
+    width: 44px;
   }
   .view-stacked .cell-text {
     flex-direction: row;

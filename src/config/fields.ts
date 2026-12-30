@@ -4,8 +4,11 @@
  * To add a field to the app:
  *   1. Create the custom field on Projects in Productive (Settings > Custom fields).
  *   2. Add one entry to FIELDS below with its Productive id.
- * It then shows in the sidebar, and is editable if `editable` is true.
- * A field marked `hidden` is used by the app but not shown in the sidebar.
+ * It then shows in the right panel, and is editable if `editable` is true.
+ * A field marked `hidden` is used by the app but not shown in the right panel.
+ * Right now every field is hidden: Andrew took the fields box off the panel on
+ * 30 December 2026 because he was not using it. Status is changed by dragging,
+ * and the flag by the dot at the end of each row.
  * Nothing else stores data: every value is read from and written to Productive.
  */
 
@@ -35,11 +38,13 @@ export interface FieldDef {
 
 export const FIELDS: FieldDef[] = [
   {
+    // Which section a project sits in. Changed by dragging the project to another section.
     key: "status",
     productiveId: "290673",
     label: "Project Status",
     type: "select",
     editable: true,
+    hidden: true,
     fallbackOptions: [
       { id: "514200", label: "Priority" },
       { id: "514201", label: "Active" },
@@ -51,11 +56,13 @@ export const FIELDS: FieldDef[] = [
     ],
   },
   {
+    // Holds "Needs Attention!", which is the red dot. Changed by clicking the dot on a row.
     key: "flag",
     productiveId: "292049",
     label: "Project Flag",
     type: "select",
     editable: true,
+    hidden: true,
     fallbackOptions: [
       { id: "515567", label: "Needs Attention!" },
       { id: "515568", label: "WC/Holding" },
@@ -64,30 +71,9 @@ export const FIELDS: FieldDef[] = [
       { id: "557156", label: "Lost / Cancelled" },
     ],
   },
-  {
-    key: "funded",
-    productiveId: "292050",
-    label: "Funded",
-    type: "select",
-    editable: true,
-    fallbackOptions: [
-      { id: "515571", label: "Not yet proposed" },
-      { id: "515572", label: "Pending" },
-      { id: "515573", label: "Funded" },
-      { id: "516984", label: "Overflow" },
-    ],
-  },
-  {
-    key: "engagement",
-    productiveId: "292165",
-    label: "Engagement Type",
-    type: "select",
-    editable: true,
-    fallbackOptions: [
-      { id: "515689", label: "Fixed" },
-      { id: "515690", label: "Ongoing" },
-    ],
-  },
+  // Two more project fields exist in Productive that the app no longer reads, because Andrew
+  // never used them here: Funded (292050) and Engagement Type (292165), both selects. Their
+  // values are left untouched by every save. To bring one back, add an entry for it here.
   {
     // Where a project sits within its status. A whole number, lower first. Set by dragging.
     key: "order",
@@ -126,7 +112,7 @@ export const GLANCE: {
   orderField: string;
   buckets: Bucket[];
   unsetLabel: string;
-  attention: { field: string; options: string[]; label: string };
+  attention: { field: string; options: string[]; on: string; label: string };
 } = {
   field: "status",
   orderField: "order",
@@ -143,8 +129,11 @@ export const GLANCE: {
     { key: "done", label: "Done", options: ["514934"], moveSets: "514934", quiet: true, tone: "slate" },
   ],
   unsetLabel: "Not set",
-  /** A project shows the red dot when this field holds one of these options. */
-  attention: { field: "flag", options: ["515567"], label: "Needs Attention!" },
+  /**
+   * A project shows the red dot when this field holds one of these options. Clicking the
+   * dot on writes `on`. Clicking it off clears the field, since off means no flag at all.
+   */
+  attention: { field: "flag", options: ["515567"], on: "515567", label: "Needs Attention!" },
 };
 
 /** Where "Open in Productive" links point. */

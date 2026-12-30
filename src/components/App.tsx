@@ -523,6 +523,7 @@ export default function App() {
   });
 
   const onCellKey = (e: React.KeyboardEvent<HTMLElement>, g: Group, i: number, id: string) => {
+    if (e.target !== e.currentTarget) return; // a key pressed on the dot inside the row is the dot's business
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       select(id, e.currentTarget);
@@ -727,16 +728,25 @@ export default function App() {
                               setDragging(null);
                             }}
                           >
-                            <span
-                              className={`flag${flagged ? " is-on" : ""}`}
-                              role={flagged ? "img" : undefined}
-                              aria-label={flagged ? glance.attention.label : undefined}
-                              aria-hidden={flagged ? undefined : true}
-                            />
                             <span className="cell-text">
                               <span className="cell-main">{p.client}</span>
                               <span className="cell-sub">{p.client === p.sub ? "\u00a0" : p.sub}</span>
                             </span>
+                            {/* The dot. Red when the project needs attention, a faint dotted ring when it does not. */}
+                            <button
+                              type="button"
+                              className={`flag${flagged ? " is-on" : ""}`}
+                              aria-pressed={flagged}
+                              aria-label={`${glance.attention.label}: ${p.client === p.sub ? p.client : `${p.client}, ${p.sub}`}`}
+                              title={flagged ? `${glance.attention.label} Click to clear.` : `Mark as ${glance.attention.label}`}
+                              draggable={false}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                change(p.id, { [glance.attention.field]: flagged ? null : glance.attention.on });
+                              }}
+                            >
+                              <span className="flag-dot" aria-hidden="true" />
+                            </button>
                           </div>
                         ))}
                         {!isCollapsed && g.rows.length === 0 && <div className="cell-empty">None</div>}
@@ -749,8 +759,8 @@ export default function App() {
                 <span className="dot" aria-hidden="true" />
                 <span>
                   {glance.attention.label} in Productive.{" "}
-                  <span className="hint-drag">Drag a project to change its place or its status. Click one to see its detail.</span>
-                  <span className="hint-tap">Tap a project to see its detail and change its status.</span>
+                  <span className="hint-drag">Click the dot at the end of a row to set or clear it. Drag a project to change its place or its status.</span>
+                  <span className="hint-tap">Tap the dot at the end of a row to set or clear it. Tap a project to see its detail.</span>
                 </span>
               </p>
             </>
@@ -773,7 +783,7 @@ export default function App() {
           ) : (
             <div className="side-empty">
               <h2>No project selected</h2>
-              <p>Click a project to see its fields and open tasks here.</p>
+              <p>Click a project to see its detail here.</p>
             </div>
           )}
         </aside>
@@ -929,16 +939,19 @@ function Detail({
         </a>
       </p>
 
-      <section className="fields" aria-label="Fields">
-        {fields
-          .filter((f) => !f.hidden)
-          .map((f) => (
-            <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
-          ))}
-        <p className="save-note" aria-live="polite">
-          {saving ? "Saving to Productive" : "Changes save straight to Productive."}
-        </p>
-      </section>
+      {/* Fields from src/config/fields.ts that are not marked hidden. None are at the moment. */}
+      {fields.some((f) => !f.hidden) && (
+        <section className="fields" aria-label="Fields">
+          {fields
+            .filter((f) => !f.hidden)
+            .map((f) => (
+              <FieldEditor key={f.key} field={f} value={project.values[f.key] ?? null} onChange={(v) => onChange(f.key, v)} />
+            ))}
+          <p className="save-note" aria-live="polite">
+            {saving ? "Saving to Productive" : "Changes save straight to Productive."}
+          </p>
+        </section>
+      )}
 
       <section className="tasks" aria-label="Open tasks">
         <h3>

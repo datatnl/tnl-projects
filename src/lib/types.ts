@@ -34,7 +34,7 @@ export interface Payload {
     orderField: string;
     buckets: Bucket[];
     unsetLabel: string;
-    attention: { field: string; options: string[]; label: string };
+    attention: { field: string; options: string[]; on: string; label: string };
   };
   projects: ProjectRow[];
 }
