@@ -14,6 +14,8 @@ const VIEWS: { key: View; label: string }[] = [
 ];
 /** Which layout this browser last used. A screen preference, not project data. */
 const VIEW_KEY = "tnl-projects:view";
+/** Which sections this browser has collapsed. Also a screen preference. One set, used by both layouts. */
+const COLLAPSED_KEY = "tnl-projects:collapsed";
 
 /** Below this width the detail cannot sit beside the board, so it opens as a full screen. Keep in step with globals.css. */
 const SHEET_QUERY = "(max-width: 1099px)";
@@ -113,6 +115,7 @@ export default function App() {
   const [drop, setDrop] = useState<Drop | null>(null);
   const [saving, setSaving] = useState<Record<string, number>>({});
   const [view, setView] = useState<View>("stacked");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const dataRef = useRef<Payload | null>(null);
   const loadedAt = useRef(0);
@@ -173,6 +176,27 @@ export default function App() {
       /* no storage: the default layout stands */
     }
   }, []);
+  // The same for which sections are collapsed.
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) || "[]");
+      if (Array.isArray(saved)) setCollapsed(Object.fromEntries(saved.filter((k) => typeof k === "string").map((k) => [k, true])));
+    } catch {
+      /* no storage, or not what was expected: every section starts open */
+    }
+  }, []);
+  const toggleGroup = useCallback((key: string) => {
+    setCollapsed((cur) => {
+      const next = { ...cur, [key]: !cur[key] };
+      try {
+        window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(Object.keys(next).filter((k) => next[k])));
+      } catch {
+        /* no storage: the choice lasts until the page is reloaded */
+      }
+      return next;
+    });
+  }, []);
+
   const chooseView = useCallback((next: View) => {
     setView(next);
     try {
@@ -403,6 +427,24 @@ export default function App() {
     [glance, groups, orderKey, placeOf, change],
   );
 
+  /**
+   * Changes a project's status without choosing a place for it: from the sidebar, or by
+   * dropping it on a collapsed section. Moving to another group clears the place, so the
+   * project sits after the ones that have been placed there. Both go in one write.
+   */
+  const setStatus = useCallback(
+    (id: string, status: Value) => {
+      if (!glance) return;
+      const project = dataRef.current?.projects.find((p) => p.id === id);
+      if (!project) return;
+      const groupOf = (v: Value) => glance.buckets.find((b) => typeof v === "string" && b.options.includes(v))?.key ?? UNSET;
+      const changes: Record<string, Value> = { [glance.field]: status };
+      if (orderKey && groupOf(status) !== groupOf(project.values[glance.field] ?? null)) changes[orderKey] = null;
+      change(id, changes);
+    },
+    [glance, orderKey, change],
+  );
+
   // After a keyboard move the row is redrawn in its new place, which drops focus. Put it back.
   useLayoutEffect(() => {
     if (!refocus.current) return;
@@ -491,8 +533,19 @@ export default function App() {
 
           {data && glance && (
             <>
-              <section className={`board view-${view}`} aria-label="Projects by status" style={{ "--cols": groups.length } as React.CSSProperties}>
+              <section
+                className={`board view-${view}`}
+                aria-label="Projects by status"
+                style={
+                  {
+                    "--cols": groups.length,
+                    // Kanban: a collapsed section is a narrow strip, and the open ones share the rest.
+                    "--kanban-cols": groups.map((g) => (collapsed[g.key] ? "var(--strip-w)" : "minmax(150px, 1fr)")).join(" "),
+                  } as React.CSSProperties
+                }
+              >
                 {groups.map((g) => {
+                  const isCollapsed = Boolean(collapsed[g.key]);
                   // The line that shows where a dragged project would land. None where it already sits.
                   const here = drop && drop.group === g.key ? drop.index : -1;
                   const from = dragging ? g.rows.findIndex((r) => r.p.id === dragging) : -1;
@@ -503,13 +556,14 @@ export default function App() {
                     if (!dragging) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = "move";
-                    const index = dropIndexAt(e.currentTarget, e.clientY);
+                    // A collapsed section has no rows to aim at, so the whole of it is one target.
+                    const index = isCollapsed ? g.rows.length : dropIndexAt(e.currentTarget, e.clientY);
                     setDrop((cur) => (cur && cur.group === g.key && cur.index === index ? cur : { group: g.key, index }));
                   };
                   return (
                     <div
                       key={g.key}
-                      className={`col tone-${g.tone}${mark >= 0 ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}`}
+                      className={`col tone-${g.tone}${mark >= 0 ? " is-over" : ""}${g.quiet ? " is-quiet" : ""}${isCollapsed ? " is-collapsed" : ""}`}
                       onDragEnter={track}
                       onDragOver={track}
                       onDragLeave={(e) => {
@@ -530,15 +584,33 @@ export default function App() {
                         // "dragend" to the old one, so that event never arrives. Clear the drag here.
                         setDrop(null);
                         setDragging(null);
-                        if (id) moveTo(id, g.key, index);
+                        if (!id) return;
+                        // Dropped on a collapsed section, a project joins it without a chosen place.
+                        if (isCollapsed) {
+                          if (!g.rows.some((r) => r.p.id === id)) setStatus(id, g.moveSets);
+                        } else moveTo(id, g.key, index);
                       }}
                     >
                       <div className="col-head">
-                        <h2>{g.label}</h2>
-                        <span className="count">{g.rows.length}</span>
+                        <h2>
+                          <button
+                            type="button"
+                            className="col-toggle"
+                            aria-expanded={!isCollapsed}
+                            aria-controls={`group-${g.key}`}
+                            title={isCollapsed ? `Show ${g.label}` : `Hide ${g.label}`}
+                            onClick={() => toggleGroup(g.key)}
+                          >
+                            <svg className="chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                              <path d="M4.25 2.5 7.75 6l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                            </svg>
+                            <span className="col-name">{g.label}</span>
+                            <span className="count">{g.rows.length}</span>
+                          </button>
+                        </h2>
                       </div>
-                      <div className="col-body">
-                        {g.rows.map(({ p, flagged }, i) => (
+                      <div className="col-body" id={`group-${g.key}`} hidden={isCollapsed}>
+                        {!isCollapsed && g.rows.map(({ p, flagged }, i) => (
                           <div
                             key={p.id}
                             data-id={p.id}
@@ -574,7 +646,7 @@ export default function App() {
                             </span>
                           </div>
                         ))}
-                        {g.rows.length === 0 && <div className="cell-empty">None</div>}
+                        {!isCollapsed && g.rows.length === 0 && <div className="cell-empty">None</div>}
                       </div>
                     </div>
                   );
@@ -600,14 +672,8 @@ export default function App() {
               fields={data.fields}
               saving={Boolean(saving[selectedProject.id])}
               onChange={(field, value) => {
-                const changes: Record<string, Value> = { [field]: value };
-                // A status changed here, and not by dragging, has no chosen place. Clearing the
-                // place sends the project to the end of its new group, saved in the same write.
-                if (glance && orderKey && field === glance.field) {
-                  const groupOf = (v: Value) => glance.buckets.find((b) => typeof v === "string" && b.options.includes(v))?.key ?? UNSET;
-                  if (groupOf(value) !== groupOf(selectedProject.values[glance.field] ?? null)) changes[orderKey] = null;
-                }
-                change(selectedProject.id, changes);
+                if (glance && field === glance.field) setStatus(selectedProject.id, value);
+                else change(selectedProject.id, { [field]: value });
               }}
               onBack={clear}
             />

@@ -4,10 +4,11 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 
 ## How it works
 
-- **No database.** The app reads Productive's API on every load and writes every change back to it. The only thing kept in the browser is which layout was last used.
+- **No database.** The app reads Productive's API on every load and writes every change back to it. The only things kept in the browser are screen preferences: which layout was last used, and which sections are collapsed.
 - **The first screen** groups active projects by status (Active, Waiting, Sales, Done), taken from the Project Status field. Every project is one row showing its client and project name. A red dot marks a project flagged Needs Attention!.
 - **Dragging** a project moves it. Dropped in another status, its Project Status changes. Dropped between two projects, it takes that place, and the place is saved in Productive's Board order field. A group nobody has arranged is in alphabetical order. With the keyboard, Alt and the up or down arrow moves the focused project one place.
 - **Two layouts**, switched from the top bar. Stacked runs the statuses top to bottom, each a full-width band with one project per full-width row. Kanban puts the statuses side by side as columns. The browser remembers the last one used. On a phone both are the same single list.
+- **Sections collapse.** Clicking a status name collapses that section to its heading, in either layout, and clicking again opens it. In Kanban a collapsed column becomes a narrow strip. A project can still be dropped on a collapsed section: it takes that status with no chosen place. The browser remembers which sections are collapsed, and both layouts share the one set.
 - **Each status has a soft colour**, set by `tone` in `GLANCE` and the `--tone-*` colours in `src/app/globals.css`.
 - **The sidebar** on the right always shows the picked project: its fields, which can be edited, and its open tasks. It is a fixed pane, not a pop-up. On a screen narrower than 1100 pixels it opens as a full screen with a Back button.
 - **Dark only.** The colours are the tokens at the top of `src/app/globals.css`.
@@ -15,7 +16,7 @@ One screen that shows where every Tell No Lies project sits, read live from Prod
 
 ## How the order is kept
 
-Board order is a number field on Projects in Productive (custom field `434631`). A lower number sits higher. Places are handed out 1,024 apart, so dropping a project between two others usually saves one number, the one halfway between. The first time a group is rearranged, every project in it is given a number, which is one save per project. A project with no number sits after the numbered ones, by name. Changing a status from the sidebar clears the number, so the project goes to the end of its new group.
+Board order is a number field on Projects in Productive (custom field `434631`). A lower number sits higher. Places are handed out 1,024 apart, so dropping a project between two others usually saves one number, the one halfway between. The first time a group is rearranged, every project in it is given a number, which is one save per project. A project with no number sits after the numbered ones, by name. Changing a status from the sidebar, or dropping a project on a collapsed section, clears the number, so the project goes after the numbered ones in its new group.
 
 ## Adding a field
 

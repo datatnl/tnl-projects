@@ -23,6 +23,7 @@
   --tone-slate: #7f9bc0;
   --bar-h: 48px;
   --row-h: 48px;
+  --strip-w: 44px;
   --side-w: 380px;
   --f-display: "IBM Plex Sans Condensed", "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
   --f-body: "IBM Plex Sans", "Segoe UI", Helvetica, Arial, sans-serif;
@@ -203,16 +204,55 @@ a {
 }
 .col-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
   height: 40px;
-  padding: 10px 12px 0;
   background: color-mix(in srgb, var(--tone) 12%, var(--surface));
   border-bottom: 1px solid var(--rule);
 }
 .col-head h2 {
+  flex: 1;
+  min-width: 0;
+  display: flex;
   margin: 0;
+  font: inherit;
+}
+.col-head > .sk-head {
+  margin: 13px 12px;
+}
+/* The whole heading is the control that collapses or opens its section. */
+.col-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.col-toggle:hover {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+}
+.col-toggle:focus-visible {
+  outline-offset: -2px;
+}
+/* Points right when the section is collapsed, down when it is open. */
+.chev {
+  flex: none;
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+  transition: transform 0.12s ease;
+}
+.col-toggle[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.col-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--f-display);
   font-weight: 600;
   font-size: 15px;
@@ -225,8 +265,19 @@ a {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
-.col-head .count {
+.col-toggle .count {
+  flex: none;
   color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+}
+/* A collapsed section is its heading and nothing else. It still takes a dropped project. */
+.col.is-collapsed {
+  padding-bottom: 0;
+}
+.col.is-collapsed .col-head {
+  border-bottom: 0;
+}
+.col.is-collapsed.is-over .col-head {
+  background: var(--accent-soft);
 }
 
 /* One project. Two lines here (client over project); one line in the stacked layout. */
@@ -329,10 +380,28 @@ a {
 }
 
 @media (min-width: 701px) {
-  /* Kanban: one column per status, side by side, all the same height. */
+  /* Kanban: one column per status, side by side, all the same height. A collapsed
+     column is a narrow strip with its name running down it (--kanban-cols, from App.tsx). */
   .view-kanban {
-    grid-template-columns: repeat(var(--cols, 4), minmax(150px, 1fr));
+    grid-template-columns: var(--kanban-cols, repeat(var(--cols, 4), minmax(150px, 1fr)));
     align-items: stretch;
+  }
+  .view-kanban .col.is-collapsed {
+    display: flex;
+    flex-direction: column;
+  }
+  .view-kanban .col.is-collapsed .col-head {
+    flex: 1;
+    height: auto;
+  }
+  .view-kanban .col.is-collapsed .col-toggle {
+    writing-mode: vertical-rl;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .view-kanban .col.is-collapsed .col-name {
+    flex: none;
   }
 
   /* Stacked: statuses run top to bottom, each a full-width band with its name in a
@@ -349,16 +418,17 @@ a {
   .view-stacked .col-head {
     height: auto;
     align-items: flex-start;
-    padding: 0 12px;
     border-bottom: 0;
     border-right: 1px solid var(--rule);
   }
   /* The name sits level with the first row, and stays in view while a long group scrolls past. */
-  .view-stacked .col-head > * {
+  .view-stacked .col-head h2 {
     position: sticky;
     top: 0;
     height: var(--row-h);
-    line-height: var(--row-h);
+  }
+  .view-stacked .col-head > .sk-head {
+    margin: 11px 12px;
   }
   .view-stacked .col-body > :last-child {
     border-bottom: 0;
