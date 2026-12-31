@@ -200,7 +200,9 @@ echo "Moving a deal to another stage"
 move() { curl -s $N -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d "$2" "$APP/api/deals/$1"; }
 movecode() { code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d "$2" "$APP/api/deals/$1"; }
 # The stage the stand-in holds for a deal.
-held() { curl -s $N -H 'X-Auth-Token: mock' "$MOCK/deals/$1" | field data.relationships.deal_status.data.id; }
+held() { curl -s $N -H 'X-Auth-Token: mock' "$MOCK/deals/$1?include=deal_status" | field data.relationships.deal_status.data.id; }
+# Like Productive, the stand-in does not name a deal's stage in a plain read or in the answer to a write.
+check "a plain read of one deal does not say its stage, as in Productive" "False" "$(curl -s $N -H 'X-Auth-Token: mock' "$MOCK/deals/9201" | field data.relationships.deal_status.meta.included)"
 check "a move is refused without a session" "401" "$(code -X PATCH -H 'Content-Type: application/json' -d '{"stage":"687311"}' "$APP/api/deals/9201")"
 check "and the deal stays where it was" "687310" "$(held 9201)"
 check "a move answers with the new stage" "687311 Real and Progressing" "$(move 9201 '{"stage":"687311"}' | python3 -I -c "import json,sys; d=json.load(sys.stdin)['deal']; print(d['stageId'], d['stageName'])")"
@@ -237,7 +239,8 @@ start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=deaf APP_PASSWORD="$PW"
 login >/dev/null
 check "the open budgets still load" "11" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
 check "invoices still load when their budget links will not, with no budget" "10 0" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(len(d['invoices']), sum(len(i['budgetIds']) for i in d['invoices']))")"
-check "a deal still moves when Productive ignores the attribute and does not say where the deal is" "687311 687311" "$(move 9201 '{"stage":"687311"}' | field deal.stageId) $(held 9201)"
+check "a deal still moves when Productive ignores the attribute and will only give its stage in the list" "687311 687311" "$(move 9201 '{"stage":"687311"}' | field deal.stageId) $(held 9201)"
+check "a move to the stage it is already in is still accepted there" "200 687311" "$(movecode 9201 '{"stage":"687311"}') $(held 9201)"
 move 9201 '{"stage":"687310"}' >/dev/null
 check "and moves back" "687310" "$(held 9201)"
 stop_app

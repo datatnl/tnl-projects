@@ -495,26 +495,48 @@ export async function listDeals(): Promise<RawDeal[]> {
 export interface RawDealStage {
   id: string;
   budget: boolean;
+  /** Empty when Productive would not say. */
   statusId: string;
 }
 
-/** A deal's stage, from its deal_status link or, failing that, its deal_status_id. */
+/** A deal's stage, from its deal_status link or, failing that, a deal_status_id attribute. */
 const stageOf = (r: JsonApiResource): string => {
   const flat = r.attributes?.deal_status_id;
   return refId(r, "deal_status") || (typeof flat === "number" || (typeof flat === "string" && flat) ? String(flat) : "");
 };
 
+/**
+ * Reads which stage one deal is in.
+ *
+ * Productive names a deal's stage only when the stage is asked for along with the deal
+ * (include=deal_status). A plain read, and the answer to a write, carry a placeholder with no
+ * stage in it. If the single read still does not say, the stage is taken from the list of sales
+ * deals, which is the read the Deals screen is drawn from.
+ */
 export async function getDealStage(id: string): Promise<RawDealStage> {
-  const r = rowsOf(await request(`/deals/${encodeURIComponent(id)}`))[0];
+  const path = `/deals/${encodeURIComponent(id)}`;
+  let doc: JsonApiDoc;
+  try {
+    doc = await request(`${path}?include=deal_status`);
+  } catch (e) {
+    // A Productive that will not take the include on a single read. A deal it does not have is still an error.
+    if (!(e instanceof ProductiveError) || e.code !== "productive_error" || e.status !== 400) throw e;
+    doc = await request(path);
+  }
+  const r = rowsOf(doc)[0];
   if (!r) throw new ProductiveError(404, "productive_error", "Productive has no deal with that id.");
-  return { id: String(r.id), budget: r.attributes?.budget === true, statusId: stageOf(r) };
+  const budget = r.attributes?.budget === true;
+  let statusId = stageOf(r);
+  if (!statusId && !budget) statusId = (await listDeals()).find((d) => d.id === String(r.id))?.statusId || "";
+  return { id: String(r.id), budget, statusId };
 }
 
 /**
  * Moves a sales deal to another stage and answers with the stage Productive then holds.
  * Choosing a stage also puts the deal in that stage's pipeline, and a won or lost stage closes it.
  *
- * Productive's guide lists the stage as the deal_status_id attribute. That is sent first. If
+ * Productive's guide lists the stage as the deal_status_id attribute. That is sent first. The
+ * answer to a write does not say where the deal is, so the deal is read back each time. If
  * Productive refuses the request's shape, or takes it and leaves the deal where it was, the
  * same change is sent as a deal_status link. A deal that still has not moved is an error,
  * so the screen never shows a move that Productive does not hold.
@@ -523,21 +545,26 @@ export async function writeDealStage(id: string, statusId: string): Promise<stri
   const path = `/deals/${encodeURIComponent(id)}`;
   const send = async (change: Record<string, unknown>): Promise<string> => {
     const r = rowsOf(await request(path, { method: "PATCH", body: JSON.stringify({ data: { id, type: "deals", ...change } }) }))[0];
-    // When the answer does not say where the deal is, ask.
     return (r && stageOf(r)) || (await getDealStage(id)).statusId;
   };
   const shapeRefused = (e: unknown) => e instanceof ProductiveError && e.code === "productive_error" && e.status === 400;
+  // Productive took a write and the deal could not be read back. Saying it did not move would be a guess.
+  const unread = () => new ProductiveError(502, "not_confirmed", "Productive took the change, but the deal could not be read back. Press Refresh to see where it is.");
 
   let first: unknown = null;
   try {
-    if ((await send({ attributes: { deal_status_id: Number(statusId) } })) === statusId) return statusId;
+    const now = await send({ attributes: { deal_status_id: Number(statusId) } });
+    if (now === statusId) return statusId;
+    if (!now) throw unread();
   } catch (e) {
     // Any other refusal is Productive's real answer, such as a lost reason it needs.
     if (!shapeRefused(e)) throw e;
     first = e;
   }
   try {
-    if ((await send({ relationships: { deal_status: { data: { type: "deal_statuses", id: statusId } } } })) === statusId) return statusId;
+    const now = await send({ relationships: { deal_status: { data: { type: "deal_statuses", id: statusId } } } });
+    if (now === statusId) return statusId;
+    if (!now) throw unread();
   } catch (e) {
     throw first && shapeRefused(e) ? first : e;
   }

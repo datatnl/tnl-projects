@@ -346,16 +346,29 @@ http
     // One deal: read it, or move it to another stage. The stage can arrive as the deal_status_id
     // attribute or as a deal_status link. Tokens stand for a Productive that behaves differently:
     //   "plain"   refuses the attribute with a 400 and takes the link
-    //   "deaf"    takes the attribute without moving the deal, takes the link, and never says where the deal is
+    //   "deaf"    takes the attribute without moving the deal, takes the link, and refuses include on a single read,
+    //             so the stage can only be found in the list of deals
     //   "dollars" takes either and never moves the deal
     // With any token, deal 9209 cannot go to Lost Deals, like a lost stage that needs a reason.
+    // Like Productive, a single read names the deal's stage only when include=deal_status is asked for,
+    // and the answer to a write never names it. Without it the link is a placeholder: { meta: { included: false } }.
     const oneDeal = /^\/deals\/(\d+)$/.exec(path);
     if (oneDeal) {
       const token = req.headers["x-auth-token"];
       const s = SALES.find((x) => x[0] === oneDeal[1]);
       const b = BUDGETS.find((x) => x[0] === oneDeal[1]);
       if (!s && !b) return send(res, 404, { errors: [{ status: "404", title: "Not found", detail: "no such deal" }] });
-      if (req.method === "GET") return send(res, 200, { data: s ? sale(s, token === "dollars") : budget(b, token === "dollars") });
+      const bare = (row) => {
+        const out = sale(row, token === "dollars");
+        out.relationships.deal_status = { meta: { included: false } };
+        return out;
+      };
+      if (req.method === "GET") {
+        const wantsStage = (q.get("include") || "").includes("deal_status");
+        if (wantsStage && token === "deaf") return send(res, 400, { errors: [{ status: "400", title: "Invalid include", detail: "deal_status" }] });
+        if (!s) return send(res, 200, { data: budget(b, token === "dollars") });
+        return send(res, 200, { data: wantsStage ? sale(s, token === "dollars") : bare(s), included: wantsStage ? DEAL_STATUSES.map(dealStatus) : [] });
+      }
       if (req.method === "PATCH") {
         let raw = "";
         for await (const chunk of req) raw += chunk;
@@ -377,9 +390,7 @@ http
           }
           dealStage.set(oneDeal[1], to);
         }
-        const out = sale(s, token === "dollars");
-        if (token === "deaf") delete out.relationships.deal_status;
-        return send(res, 200, { data: out });
+        return send(res, 200, { data: bare(s) });
       }
     }
     const one = /^\/projects\/(\d+)$/.exec(path);

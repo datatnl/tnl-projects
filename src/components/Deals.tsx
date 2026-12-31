@@ -427,11 +427,14 @@ export default function Deals() {
           }
           if (failed) setToast(`Not saved. ${failed}`);
           setSaving((s) => ({ ...s, [id]: Math.max(0, (s[id] || 1) - 1) }));
+          // After a failed save, read Productive again. If the change did go through after all,
+          // the board shows it, and the screen never disagrees with Productive.
+          if (failed && waiting.current[id] === 0) void load();
         }
       };
       queues.current[id] = (queues.current[id] || Promise.resolve()).then(save, save);
     },
-    [patchDeal],
+    [patchDeal, load],
   );
 
   const endDrag = useCallback(() => {

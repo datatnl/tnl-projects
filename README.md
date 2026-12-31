@@ -85,6 +85,8 @@ Every card is the same size and shows the client, what the deal is (with its val
 
 How the save works: `PATCH /api/deals/[id]` with `{ stage }`. It accepts only the stages in `DEAL_STAGES`, and it reads the record first, because a budget is the same kind of record as a sales deal in Productive and must never be moved into a sales stage. `writeDealStage()` in `src/lib/productive.ts` sends the stage as the `deal_status_id` attribute, which is how Productive's guide lists it. If Productive refuses that shape, or takes it and leaves the deal where it was, the same change is sent as a `deal_status` link. A deal that still has not moved is reported as not saved.
 
+Productive's answer to a write does not say which stage the deal is in, and neither does a plain read of one deal: the stage comes back as a placeholder unless it is asked for with `include=deal_status`. So `getDealStage()` asks for it, and falls back to the list of sales deals if the single read still does not say. The first release missed this, and on 31 December 2026 it reported two real moves as not saved. After any failed save the screen now reads Productive again, so the board cannot disagree with it.
+
 **Every column collapses** to a narrow strip with its name running down it, by clicking its name, and a collapsed column still takes a dropped deal. Andrew asked for this because five columns beside the panel were squished on a laptop. Which columns are collapsed is a screen preference kept in the browser (`tnl-projects:deals-collapsed`). Until one is clicked, Won Deals and Lost Deals start collapsed.
 
 Not built: moving a deal by keyboard or on a touch screen. Dragging needs a mouse or trackpad.
