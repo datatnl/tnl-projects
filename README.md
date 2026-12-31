@@ -74,12 +74,14 @@ A budget's price is its budget total, and its hours are its worked and budgeted 
 
 The rule behind it: **a project says where the work stands, and a deal says there is money to chase.** A bid stays a deal until it is won, with no project and no budget before then. A finished project goes to Done, and any upsell becomes a deal in Past Clients.
 
-Productive holds two pipelines, and the screen shows them as two parts:
+Productive holds two pipelines, and the screen shows them as two boards, one under the other. In each board the stages sit side by side, which is the layout Andrew asked for here:
 
-- **Active Deals** are real opportunities: Initial Discussions, Real and Progressing, Stalled/Waiting, then Won and Lost, which start closed. A deal moves from one stage to the next.
+- **Active Deals** are real opportunities: Initial Discussions, Real and Progressing, Stalled/Waiting, then Won Deals and Lost Deals. A deal moves from one stage to the next.
 - **Prospecting** is the list of people to contact: Past Clients, Marketing Agencies, Non-marketing Agencies, Tech Partnership Ideas and Company Direct. Those stages are groups, so a deal stays put until the prospect replies, when it moves across to Active Deals.
 
-Every row shows the client, what the deal is, its next step, how long it is since the last contact, and its value. Within a band, deals never contacted come first, then the longest since contact. A deal with no contact for `DEAL_QUIET_DAYS` (14) is flagged as quiet. Each band opens and closes from its heading.
+Every card is the same size and shows the client, what the deal is (with its value in front when it has one), and days since the last contact: "Never", or a number of days, which turns amber at `DEAL_QUIET_DAYS` (14). Within a stage, deals never contacted come first, then the longest since contact. Four tiles above the boards count active deals, prospects, deals not yet contacted and quiet deals.
+
+Clicking a card fills the **detail panel** on the right, the same fixed pane as on Projects and the same width. It shows the stage, a link to the deal in Productive, last contact, next step, value, and the note kept on the deal in Productive. A note that arrives as HTML is turned into plain lines first. Clicking the open card again clears the panel. Andrew's idea for a later round is to label a deal's emails in Gmail and show them, or a summary of them, in this panel.
 
 Two deal custom fields in Productive feed the screen, both filled in outside the app and named in `DEAL_FIELDS` in `src/config/fields.ts`: **Last contacted** (a date) and **Next step** (a short line). Productive's own last-activity date is not used, because any edit to a deal moves it. The stages and their order are `DEAL_STAGES` in the same file. A deal in a stage that is not listed there shows under Other stages.
 

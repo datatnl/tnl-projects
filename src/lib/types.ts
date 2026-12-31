@@ -176,6 +176,8 @@ export interface DealRow {
   /** The Last contacted field, as YYYY-MM-DD, or null when it is empty. */
   lastContacted: string | null;
   nextStep: string;
+  /** The note kept on the deal in Productive, ready to draw. Empty when there is none. */
+  note: DocBlock[];
   url: string;
 }
 

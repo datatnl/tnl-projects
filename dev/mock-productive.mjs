@@ -262,7 +262,20 @@ const sale = ([id, name, co, status, value, days, next], dollars) => {
   return {
     id,
     type: "deals",
-    attributes: { name, budget: false, revenue: dollars ? value : value * 100, currency: "AUD", custom_fields: Object.keys(cf).length ? cf : null },
+    attributes: {
+      name,
+      budget: false,
+      revenue: dollars ? value : value * 100,
+      currency: "AUD",
+      custom_fields: Object.keys(cf).length ? cf : null,
+      // One deal has a note as rich text, one as HTML, and the rest have none.
+      document_message:
+        id === "9203"
+          ? pm(para(t("Outreach to a past client. Last invoice June 2025.")), para(t("Work we did", { type: "strong" })), { type: "bullet_list", content: [{ type: "list_item", content: [para(t("A dashboard, $4,250."))] }] })
+          : id === "9207"
+            ? "<p>Met at a <strong>conference</strong> &amp; swapped cards.</p><ul><li>Send the case study</li></ul><script>alert(1)</script>"
+            : null,
+    },
     relationships: { company: { data: { type: "companies", id: co } }, deal_status: { data: { type: "deal_statuses", id: status } } },
   };
 };

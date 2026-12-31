@@ -458,6 +458,8 @@ export interface RawDeal {
   statusName: string;
   /** The deal's value as Productive sends it. The unit is settled in data.ts. */
   valueRaw: number;
+  /** The note kept on the deal, as Productive sends it: rich text as JSON, HTML or plain text. */
+  noteRaw: unknown;
   customFields: CustomFields;
 }
 
@@ -483,6 +485,7 @@ export async function listDeals(): Promise<RawDeal[]> {
         statusId: refId(r, "deal_status"),
         statusName: String(related(r, "deal_status", lookup)?.attributes?.name || "").trim(),
         valueRaw: num(a.revenue) || num(a.budget_total),
+        noteRaw: a.document_message ?? a.note ?? null,
         customFields: customFieldsOf(a),
       };
     });

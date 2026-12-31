@@ -28,7 +28,7 @@ import {
   type RawProject,
 } from "@/lib/productive";
 import { cookies } from "next/headers";
-import type { BudgetRow, DealRow, DealsPayload, DocsPayload, DonePayload, FieldView, FinancePayload, InvoiceRow, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import type { BudgetRow, DocBlock, DealRow, DealsPayload, DocsPayload, DonePayload, FieldView, FinancePayload, InvoiceRow, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 import { parseInvoices } from "@/lib/invoices";
 import { DONE_LIMIT, PANEL_DOCS } from "@/config/panel";
 import { parseDocBody } from "@/lib/docbody";
@@ -288,6 +288,26 @@ export async function loadFinance(): Promise<FinancePayload> {
   return { fetchedAt: new Date().toISOString(), months: FINANCE_MONTHS, budgets, invoices };
 }
 
+/** A deal's note as blocks to draw. HTML is turned into plain lines first, so no markup from Productive reaches the page. */
+function noteBlocks(raw: unknown): DocBlock[] {
+  if (typeof raw === "string" && /^\s*</.test(raw)) {
+    const text = raw
+      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
+      .replace(/<\/(p|div|li|h\d|ul|ol)>/gi, "\n")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<li[^>]*>/gi, "- ")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+    return parseDocBody(text).slice(0, 80);
+  }
+  return parseDocBody(raw).slice(0, 80);
+}
+
 /**
  * Every sales deal with its stage, value, last contact and next step, for the Deals screen. Reads only.
  * Deals carry almost nothing to judge the money unit by, so it is settled from the budgets, the same way
@@ -313,6 +333,7 @@ export async function loadDeals(): Promise<DealsPayload> {
       value: round2(d.valueRaw / divisor),
       lastContacted: typeof last === "string" && /^\d{4}-\d{2}-\d{2}/.test(last) ? last.slice(0, 10) : null,
       nextStep: typeof next === "string" ? next.trim().slice(0, 200) : "",
+      note: noteBlocks(d.noteRaw),
       url: `${PRODUCTIVE_APP_URL}/go/deals/${d.id}`,
     };
   });

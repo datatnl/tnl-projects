@@ -1389,28 +1389,81 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
-   The Deals screen. It reuses the Finance tiles, bands and rows. Its bands open and close.
+   The Deals screen. Two boards, one under the other, built from the same parts as the
+   Projects board in its side-by-side layout (.board, .col, .cell), with the Finance tiles
+   on top and a detail panel like the Projects one.
    --------------------------------------------------------------------------- */
-.fin-sec > summary {
-  cursor: pointer;
-  list-style: none;
-}
-.fin-sec > summary::-webkit-details-marker {
-  display: none;
-}
-.fin-sec:not([open]) > summary {
-  border-bottom: 0;
-}
 .fin-part {
-  margin: 10px 2px -6px;
+  margin: 6px 2px -4px;
   font: 600 13px var(--f-display);
   letter-spacing: 0.06em;
   color: var(--ink-3);
 }
-.fin-next {
-  color: var(--ink-2);
+.deals-main {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+/* The stage headings here do not collapse. */
+.deal-head {
+  cursor: default;
+}
+/* Days since last contact, at the right-hand end of every card. */
+.deal-age {
+  flex: none;
+  width: 48px;
+  margin-right: 10px;
+  text-align: right;
+  font: 500 12px var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+}
+.deal-age.is-fresh {
+  color: color-mix(in srgb, var(--tone-green) 75%, var(--ink));
+}
+.deal-age.is-quiet {
+  color: color-mix(in srgb, var(--tone-amber) 90%, var(--ink));
+}
+.deal-empty {
+  margin: 0;
+  padding: 13px 12px 3px;
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+.deal-facts {
+  margin: 16px 0 0;
+  border-top: 1px solid var(--line);
+}
+.deal-facts > div {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.deal-facts dt {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.deal-facts dd {
+  margin: 0;
   font-size: 14px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+}
+.deal-facts dd.is-quiet {
+  color: color-mix(in srgb, var(--tone-amber) 90%, var(--ink));
+}
+.deal-sec {
+  margin-top: 20px;
+}
+.deal-sec h3 {
+  margin: 0 0 8px;
+  font: 600 13px var(--f-display);
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+.deal-none {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-3);
 }
