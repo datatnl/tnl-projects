@@ -98,7 +98,8 @@ function Card({ d, ctx }: { d: Line; ctx: BoardCtx }) {
   const { quietDays } = ctx;
   const open = d.id === ctx.openId;
   const onOpen = () => ctx.onOpen(d.id);
-  const age = d.days === null ? "Never" : `${d.days}d`;
+  // No contact yet is a plain dash. Andrew found the word "Never" repeated down a column distracting.
+  const age = d.days === null ? "-" : `${d.days}d`;
   const tone = d.days === null ? "" : d.days >= quietDays ? " is-quiet" : " is-fresh";
   const said = d.days === null ? "No contact yet" : `Last contacted ${agoText(d.days)}`;
   return (
@@ -128,7 +129,9 @@ function Card({ d, ctx }: { d: Line; ctx: BoardCtx }) {
         <span className="cell-main">{d.client}</span>
         <span className="cell-sub">{d.value > 0 ? `${money(d.value)} · ${d.what}` : d.what}</span>
       </span>
-      <span className={`deal-age${tone}`}>{age}</span>
+      <span className={`deal-age${tone}`} aria-label={d.days === null ? "No contact yet" : undefined}>
+        {age}
+      </span>
     </div>
   );
 }
@@ -583,7 +586,7 @@ export default function Deals() {
               {view.other.length > 0 && <Board label="Other stages" columns={view.other} ctx={ctx} />}
 
               <p className="fin-foot">
-                The figure on each card is days since last contact, from the Last contacted field on the deal in Productive. In each stage, deals never contacted come first, then the longest since contact. Drag a deal onto another stage to move it
+                The figure on each card is days since last contact, from the Last contacted field on the deal in Productive. A dash means no contact yet. In each stage, deals never contacted come first, then the longest since contact. Drag a deal onto another stage to move it
                 there in Productive. Click a stage's name to collapse or open it.
               </p>
             </>
