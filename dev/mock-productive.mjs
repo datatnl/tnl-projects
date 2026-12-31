@@ -139,6 +139,57 @@ const page = (p) => ({
   relationships: { parent_page: { data: p.parent ? { type: "pages", id: p.parent } : null } },
 });
 
+
+// Budgets for the Finance screen. Dates are set from today so the checks hold in any month.
+// [id, name, company id, months back for the start, closed (months back, or null for open), price in dollars,
+//  minutes worked, minutes budgeted, charge type option, invoices as [number, months back, day, amount text]]
+const monthStart = (back, d = 1) => {
+  const n = new Date();
+  const m = new Date(n.getFullYear(), n.getMonth() - back, d);
+  return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}-${String(m.getDate()).padStart(2, "0")}`;
+};
+const BUDGETS = [
+  ["9001", "HARB - Retainer", "c1", 0, null, 5940, 930, 1800, "699593", [["INV-2001", 0, 1, "5940.00"]]],
+  ["9002", "KEST - Retainer", "c2", 0, null, 2160, 1020, 720, "699593", []],
+  ["9003", "NORT - Retainer", "c3", 0, 0, 1900, 600, 600, "699593", []],
+  ["9004", "NORT - Retainer", "c3", 1, 1, 1900, 420, 600, "699593", [["INV-1990", 1, 28, "950.00"], ["INV-1991", 1, 28, "950.00"]]],
+  ["9005", "KEST - Retainer", "c2", 1, 1, 2160, 720, 720, "699593", [["INV-1992", 1, 28, "2,160.00"]]],
+  ["9006", "MARL - Block hours 100", "c4", 3, null, 20000, 2295, 6000, "699594", [["INV-1950", 3, 23, "20000.00"]]],
+  ["9007", "OSTL - Block 40", "c5", 0, null, 7600, 0, 2400, "699594", []],
+  ["9008", "BRIG - Dashboard", "c6", 5, null, 7500, 3270, 2700, "699595", [["INV-1900", 4, 28, "7500.00"]]],
+  ["9009", "SALT - Data layer", "c7", 2, null, 19750, 600, 3600, "699595", [["INV-1960", 2, 28, "9875.00"]]],
+  ["9010", "PINN - Audit", "c8", 1, null, 1750, 0, 480, "699595", []],
+  ["9011", "REDG - Implementation", "c9", 4, 1, 9880, 120, 3000, "699595", []],
+  ["9012", "TILL - Loose hours", "c10", 2, null, 2200, 225, 600, null, []],
+  ["9013", "Internal Budget", "c0", 6, null, 0, 7035, 600, null, []],
+];
+const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invoices], dollars) => {
+  const cf = {};
+  if (type) cf["435049"] = type;
+  if (invoices.length) cf["435050"] = invoices.map(([n, b, d, amt]) => `${n}, ${monthStart(b, d)}, ${amt}`).join("; ");
+  return {
+    id,
+    type: "deals",
+    attributes: {
+      name,
+      budget: true,
+      date: monthStart(back),
+      end_date: type === "699593" ? monthStart(back - 1, 0) : null,
+      closed_at: closed === null ? null : `${monthStart(closed, 20)}T09:00:00.000+11:00`,
+      // Productive sends money as a whole number of cents. A token of "dollars" stands for one that sends dollars.
+      budget_total: id === "9005" ? null : dollars ? price : price * 100,
+      // What has been earned so far, which is not the price: nothing yet on the audit. One budget has only this figure.
+      revenue: id === "9010" ? 0 : dollars ? price : price * 100,
+      currency: "AUD",
+      worked_time: worked,
+      budgeted_time: budgeted,
+      custom_fields: Object.keys(cf).length ? cf : null,
+    },
+    relationships: { company: { data: { type: "companies", id: co } }, project: { data: null } },
+  };
+};
+const SALES_DEAL = { id: "9099", type: "deals", attributes: { name: "A sales deal", budget: false, revenue: 500000, custom_fields: null }, relationships: {} };
+
 function send(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/vnd.api+json" });
   res.end(JSON.stringify(body));
@@ -157,6 +208,21 @@ http
     if (req.method === "GET" && path === "/projects") {
       const data = [...projects.values()].map(project);
       const included = q.get("include") === "company" ? Object.keys(COMPANIES).map(company) : [];
+      return send(res, 200, { data, included, meta });
+    }
+    // Budgets. A token of "plain" refuses the newer filter name, "deaf" refuses the closed-budget filter.
+    if (req.method === "GET" && path === "/deals") {
+      const token = req.headers["x-auth-token"];
+      const refuse = () => send(res, 400, { errors: [{ status: "400", title: "Invalid filter", detail: "unknown filter" }] });
+      if (q.has("filter[type]") && token === "plain") return refuse();
+      if (!q.has("filter[type]") && !q.has("filter[stage_type]")) return send(res, 200, { data: [SALES_DEAL], included: [], meta });
+      if (q.has("filter[budget_status]") && token === "deaf") return refuse();
+      // Like a Productive whose plain list leaves closed budgets out.
+      const wantClosed = q.get("filter[budget_status]") === "2";
+      const rows = BUDGETS.filter((b) => (b[4] !== null) === wantClosed).map((b) => budget(b, token === "dollars"));
+      // One sales deal slips through, marked as not a budget, to check the app drops it.
+      const data = wantClosed ? rows : [...rows, SALES_DEAL];
+      const included = (q.get("include") || "").includes("company") ? Object.keys(COMPANIES).map(company) : [];
       return send(res, 200, { data, included, meta });
     }
     const one = /^\/projects\/(\d+)$/.exec(path);

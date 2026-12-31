@@ -99,6 +99,7 @@ login >/dev/null
 check "the page is told the token was rejected" "token_rejected" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
 check "and not told it is signed out (no redirect loop)" "502" "$(code -b "$JAR" "$APP/api/projects")"
 check "a change says the same" "502" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/101")"
+check "the Finance screen is told the same, not that it is signed out" "502" "$(code -b "$JAR" "$APP/api/finance")"
 stop_app
 
 echo "Recently done and the panel docs"
@@ -134,11 +135,57 @@ login >/dev/null
 check "docs are found by reading the project's docs instead" "status|email" "$(curl -s $N -b "$JAR" "$APP/api/projects/101/docs" | python3 -I -c "import json,sys; print('|'.join(d['key'] for d in json.load(sys.stdin)['docs']))")"
 stop_app
 
+echo "The Finance screen"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
+check "budgets are refused without a session" "401" "$(code "$APP/api/finance")"
+check "the Finance page sends a signed-out visitor to sign-in" "307" "$(code "$APP/finance")"
+login >/dev/null
+FIN="$(curl -s $N -b "$JAR" "$APP/api/finance")"
+fin() { printf '%s' "$FIN" | python3 -I -c "import json,sys
+d=json.load(sys.stdin); B={b['id']:b for b in d['budgets']}
+print(eval(sys.argv[1]))" "$1"; }
+check "the Finance page loads when signed in" "200" "$(code -b "$JAR" "$APP/finance")"
+check "every budget loads, open and closed, and the sales deal is dropped" "13" "$(fin "len(d['budgets'])")"
+check "a closed budget is there, from the second list" "True" "$(fin "bool(B['9003']['closedAt'])")"
+check "the charge type comes from the budget's field" "retainer block fixed" "$(fin "' '.join([B['9001']['type'],B['9006']['type'],B['9008']['type']])")"
+check "a budget with no charge type says so" "unset" "$(fin "B['9012']['type']")"
+check "the price is in dollars" "7500" "$(fin "B['9008']['price']")"
+check "the price is the whole budget, not what has been earned so far" "1750" "$(fin "B['9010']['price']")"
+check "a budget with no total falls back to its revenue" "2160" "$(fin "B['9005']['price']")"
+check "hours come from minutes" "54.5 45" "$(fin "str(B['9008']['hoursWorked'])+' '+str(B['9008']['hoursAgreed'])")"
+check "two invoices on one budget are both read" "2 1900" "$(fin "str(len(B['9004']['invoices']))+' '+str(B['9004']['invoiced'])")"
+check "an amount with a thousands comma is read whole" "2160" "$(fin "B['9005']['invoiced']")"
+check "an invoice keeps its number and date" "INV-2001 True" "$(fin "B['9001']['invoices'][0]['number']+' '+str(len(B['9001']['invoices'][0]['date'])==10)")"
+check "a budget with no invoices has none" "0 0" "$(fin "str(len(B['9002']['invoices']))+' '+str(int(B['9002']['invoiced']))")"
+check "the client name comes from the company" "Harbourline Hotels" "$(fin "B['9001']['client']")"
+check "each budget links to Productive" "True" "$(fin "B['9001']['url'].endswith('/go/deals/9001')")"
+check "the screen is told how many months to show" "6" "$(fin "d['months']")"
+stop_app
+
+echo "A Productive that refuses the newer budget filter"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=plain APP_PASSWORD="$PW"
+login >/dev/null
+check "budgets still load, by the older filter name" "13" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
+stop_app
+
+echo "A Productive that refuses the closed-budget filter"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=deaf APP_PASSWORD="$PW"
+login >/dev/null
+check "the open budgets still load" "9" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
+stop_app
+
+echo "A Productive that sends money in dollars"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=dollars APP_PASSWORD="$PW"
+login >/dev/null
+check "the price is still read in dollars" "7500" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print([b for b in json.load(sys.stdin)['budgets'] if b['id']=='9008'][0]['price'])")"
+stop_app
+
 echo "No token set"
 start_app PRODUCTIVE_API_BASE=$MOCK APP_PASSWORD="$PW"
 login >/dev/null
 check "the page is told the token is missing" "not_configured" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
 check "with status 503" "503" "$(code -b "$JAR" "$APP/api/projects")"
+check "the Finance screen gets 503 too" "503" "$(code -b "$JAR" "$APP/api/finance")"
 stop_app
 
 echo "No password set"
@@ -152,6 +199,7 @@ echo "Productive cannot be reached"
 start_app PRODUCTIVE_API_BASE=http://127.0.0.1:4999/api/v2 PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
 login >/dev/null
 check "the page is told Productive is unreachable" "unreachable" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
+check "the Finance screen is told the same" "unreachable" "$(curl -s $N -b "$JAR" "$APP/api/finance" | field error)"
 stop_app
 rm -f "$OLD_JAR"
 

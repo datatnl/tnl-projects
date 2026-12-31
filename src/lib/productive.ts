@@ -316,3 +316,75 @@ export async function findProjectDocs(projectId: string, titles: string[]): Prom
   if (found.size < new Set(titles.map(norm)).size) keep((await list(base)).data);
   return titles.map((t) => found.get(norm(t))).filter((p): p is RawPage => Boolean(p));
 }
+
+export interface RawBudget {
+  id: string;
+  name: string;
+  companyName: string;
+  projectName: string;
+  date: string | null;
+  endDate: string | null;
+  closedAt: string | null;
+  /** The budget's price as Productive sends it. The unit (cents or dollars) is settled in data.ts. */
+  revenueRaw: number;
+  workedMinutes: number;
+  budgetedMinutes: number;
+  customFields: CustomFields;
+}
+
+const num = (v: unknown): number => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : 0;
+};
+const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+
+function toBudget(r: JsonApiResource, lookup: Map<string, JsonApiResource>): RawBudget {
+  const a = r.attributes || {};
+  return {
+    id: String(r.id),
+    name: String(a.name || "").trim(),
+    companyName: String(related(r, "company", lookup)?.attributes?.name || "").trim(),
+    projectName: String(related(r, "project", lookup)?.attributes?.name || "").trim(),
+    date: str(a.date),
+    endDate: str(a.end_date),
+    closedAt: str(a.closed_at),
+    // The agreed price. budget_total is the whole budget; revenue is only a fallback,
+    // because on some budgets it counts what has been earned so far.
+    revenueRaw: num(a.budget_total) || num(a.revenue),
+    workedMinutes: num(a.worked_time),
+    budgetedMinutes: num(a.budgeted_time ?? a.estimated_time),
+    customFields: customFieldsOf(a),
+  };
+}
+
+/**
+ * Every budget, open and closed. In Productive a budget is a deal of type 2.
+ * The list is asked for twice, once plain and once for closed budgets, because the
+ * plain list may leave closed ones out. The two answers are merged by id.
+ */
+export async function listBudgets(): Promise<RawBudget[]> {
+  let filter = "filter[type]=2";
+  let first: { data: JsonApiResource[]; included: JsonApiResource[] };
+  try {
+    first = await listWithInclude(`/deals?${filter}`, "company,project");
+  } catch (e) {
+    // An older name for the same filter.
+    if (!refused(e)) throw e;
+    filter = "filter[stage_type]=2";
+    first = await listWithInclude(`/deals?${filter}`, "company,project");
+  }
+  let closed: { data: JsonApiResource[]; included: JsonApiResource[] } = { data: [], included: [] };
+  try {
+    closed = await listWithInclude(`/deals?${filter}&filter[budget_status]=2`, "company,project");
+  } catch (e) {
+    if (!refused(e)) throw e;
+  }
+  const lookup = index([...first.included, ...closed.included]);
+  const seen = new Map<string, RawBudget>();
+  for (const r of [...first.data, ...closed.data]) {
+    // A sales deal is not a budget, whatever the filter let through.
+    if (r.attributes && r.attributes.budget === false) continue;
+    if (!seen.has(String(r.id))) seen.set(String(r.id), toBudget(r, lookup));
+  }
+  return [...seen.values()];
+}

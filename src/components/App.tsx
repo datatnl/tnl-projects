@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Screens from "@/components/Screens";
 import type { ApiError, DocBlock, DocsPayload, DonePayload, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -553,6 +554,7 @@ export default function App() {
     <>
       <header className="bar">
         <span className="bar-title">TNL projects</span>
+        <Screens current="projects" />
         <div className="views" role="group" aria-label="Layout">
           {VIEWS.map((v) => (
             <button key={v.key} type="button" aria-pressed={view === v.key} onClick={() => chooseView(v.key)}>

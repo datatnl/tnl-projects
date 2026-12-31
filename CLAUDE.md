@@ -2,7 +2,7 @@
 
 ## TNL projects
 
-Andrew's at-a-glance view of every Tell No Lies project. Read `README.md` first.
+Andrew's at-a-glance view of every Tell No Lies project, with a second screen for the money. Read `README.md` first.
 
 Rules for working on it:
 
@@ -20,6 +20,9 @@ Rules for working on it:
 - **The order belongs to Productive.** A project's place within its status is the Board order number field (`order` in `fields.ts`). `moveTo` in `App.tsx` decides the number. A drag that changes status and place saves both in one write through `{ changes: {...} }`. Never keep the order in the browser.
 - **Status colours are soft.** A group's `tone` in `src/config/fields.ts` names a `--tone-*` colour, which is mixed in at low strength. Andrew asked for a slight, tonal difference and nothing jarring.
 - **Detail lives in the sidebar.** It is a fixed pane beside the board and never a pop-up or overlay on a wide screen. Andrew found the pop-up distracting. New detail goes there, not on the first screen. Its width is his to drag (`.side-grip`), so nothing in it may assume 380 pixels. It holds things to read, not controls: Andrew had the fields box removed because he never used it. Do not put Project Status, Project Flag, Funded or Engagement Type back unless he asks. What it reads: the docs named in `src/config/panel.ts` (found by title inside the picked project and drawn by `src/lib/docbody.ts`), open tasks, and the last closed tasks. A project without a doc shows nothing for it. The app never writes a doc. Every panel section closes and opens from its heading.
+- **Finance is a second screen that only reads.** `/finance` shows invoices, what is still to invoice and hours against every budget. Andrew charges in three ways only (retainer, block of hours, fixed project) and wants it visual, structured and easy to digest. The app never writes a budget: budgets, their Charge type and their Xero invoices text are filled in outside the app. Xero issues the invoices and Productive's own invoices are not used, which Andrew decided on 31 December 2026. Both budget fields are in `BUDGET_FIELDS` in `src/config/fields.ts`. The month rules are in `build()` in `src/components/Finance.tsx` and in the README. Change them in both.
+- **Every Finance row uses the same six columns at fixed widths** (`.fin-row`), in every band, and every tile and month button is one size. A band or tile takes its colour from its `tone-*` class, so do not give `.fin-sec` or `.fin-tile` a `--tone` of its own.
+- **New screens go in the screen switch** (`src/components/Screens.tsx`) and get their own route under `src/app`. Each one's API route checks the session like the others.
 - Plain CSS in `src/app/globals.css`, using the tokens at the top. Dark only. No UI library.
 - Run `npm run check` before pushing. It builds the app and tests it against `dev/mock-productive.mjs`, a stand-in for Productive. `main` deploys to production.
 - The app's own `/api` routes answer 401 only for "signed out". A problem with the Productive token is 502 or 503, so the browser shows a message and does not bounce to the sign-in page.

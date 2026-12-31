@@ -101,3 +101,35 @@ export interface DocsPayload {
   /** The titles looked for, so the panel can say what is missing. */
   lookedFor: string[];
 }
+
+/** One Xero invoice recorded on a budget. The amount is before GST. */
+export interface InvoiceLine {
+  number: string;
+  date: string | null;
+  amount: number | null;
+}
+
+/** One budget as the Finance screen uses it. Money is in dollars before GST, time in hours. */
+export interface BudgetRow {
+  id: string;
+  name: string;
+  client: string;
+  project: string;
+  /** "unset" means the budget has no charge type in Productive yet. */
+  type: "retainer" | "block" | "fixed" | "unset";
+  start: string | null;
+  end: string | null;
+  closedAt: string | null;
+  price: number;
+  hoursAgreed: number;
+  hoursWorked: number;
+  invoices: InvoiceLine[];
+  invoiced: number;
+  url: string;
+}
+
+export interface FinancePayload {
+  fetchedAt: string;
+  months: number;
+  budgets: BudgetRow[];
+}

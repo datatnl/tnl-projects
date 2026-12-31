@@ -1,11 +1,12 @@
 /**
  * Shapes Productive's records into what the screens use. Server only.
  */
-import { FIELDS, GLANCE, PRODUCTIVE_APP_URL, type FieldDef, type FieldOption } from "@/config/fields";
+import { BUDGET_FIELDS, FIELDS, FINANCE_MONTHS, GLANCE, PRODUCTIVE_APP_URL, type FieldDef, type FieldOption } from "@/config/fields";
 import { COOKIE, verifySession } from "@/lib/session";
 import {
   ProductiveError,
   findProjectDocs,
+  listBudgets,
   listClosedTasks,
   listFieldOptions,
   listOpenTasks,
@@ -14,7 +15,8 @@ import {
   type RawProject,
 } from "@/lib/productive";
 import { cookies } from "next/headers";
-import type { DocsPayload, DonePayload, FieldView, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import type { BudgetRow, DocsPayload, DonePayload, FieldView, FinancePayload, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import { parseInvoices } from "@/lib/invoices";
 import { DONE_LIMIT, PANEL_DOCS } from "@/config/panel";
 import { parseDocBody } from "@/lib/docbody";
 
@@ -180,4 +182,56 @@ export async function checkValue(def: FieldDef, value: unknown): Promise<{ ok: t
   const n = numeric ? Number(value) : NaN;
   if (!Number.isFinite(n)) return { ok: false, message: "That is not a number." };
   return { ok: true, value: n };
+}
+
+/**
+ * Productive sends a budget's price as a whole number. Its guides say money is in
+ * cents, but the deals page does not say so outright. Where a budget is invoiced,
+ * the invoices (typed in dollars) settle it: a price about 100 times its invoices
+ * is in cents, a price about equal to them is in dollars. Cents is the default.
+ */
+function moneyDivisor(raw: { revenueRaw: number; invoiced: number }[]): number {
+  let cents = 0;
+  let dollars = 0;
+  for (const b of raw) {
+    if (b.revenueRaw <= 0 || b.invoiced <= 0) continue;
+    const ratio = b.revenueRaw / b.invoiced;
+    if (ratio > 40 && ratio < 250) cents++;
+    else if (ratio > 0.4 && ratio < 2.5) dollars++;
+  }
+  return dollars > cents ? 1 : 100;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Every budget with its charge type, hours and invoices, for the Finance screen. Reads only. */
+export async function loadFinance(): Promise<FinancePayload> {
+  const raw = await listBudgets();
+  const staged = raw.map((b) => {
+    const invoices = parseInvoices(b.customFields[BUDGET_FIELDS.invoices.productiveId]);
+    const invoiced = round2(invoices.reduce((sum, i) => sum + (i.amount || 0), 0));
+    return { b, invoices, invoiced, revenueRaw: b.revenueRaw };
+  });
+  const divisor = moneyDivisor(staged);
+  const budgets: BudgetRow[] = staged.map(({ b, invoices, invoiced }) => {
+    const option = b.customFields[BUDGET_FIELDS.chargeType.productiveId];
+    const type = BUDGET_FIELDS.chargeType.options[String(option ?? "")] || "unset";
+    return {
+      id: b.id,
+      name: b.name || "(no name)",
+      client: b.companyName || "(no client)",
+      project: b.projectName,
+      type,
+      start: b.date,
+      end: b.endDate,
+      closedAt: b.closedAt,
+      price: round2(b.revenueRaw / divisor),
+      hoursAgreed: round2(b.budgetedMinutes / 60),
+      hoursWorked: round2(b.workedMinutes / 60),
+      invoices,
+      invoiced,
+      url: `${PRODUCTIVE_APP_URL}/go/deals/${b.id}`,
+    };
+  });
+  return { fetchedAt: new Date().toISOString(), months: FINANCE_MONTHS, budgets };
 }

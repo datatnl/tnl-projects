@@ -138,3 +138,26 @@ export const GLANCE: {
 
 /** Where "Open in Productive" links point. */
 export const PRODUCTIVE_APP_URL = "https://app.productive.io/58484-tell-no-lies";
+
+/**
+ * Custom fields on budgets, read by the Finance screen. Created in Productive on
+ * 31 December 2026. The app only reads them. They are filled in outside the app:
+ * the charge type when a budget is set up, and the invoices at month end from Xero.
+ */
+export type ChargeType = "retainer" | "block" | "fixed";
+
+export const BUDGET_FIELDS = {
+  chargeType: {
+    productiveId: "435049",
+    label: "Charge type",
+    options: { "699593": "retainer", "699594": "block", "699595": "fixed" } as Record<string, ChargeType>,
+  },
+  /**
+   * Text. One Xero invoice per entry, entries split by a semicolon or a new line,
+   * each as number, date, amount before GST: "INV-0912, 2026-12-01, 5940.00".
+   */
+  invoices: { productiveId: "435050", label: "Xero invoices" },
+};
+
+/** How many months the Finance screen shows, ending with the current one. */
+export const FINANCE_MONTHS = 6;

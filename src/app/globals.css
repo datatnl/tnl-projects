@@ -1016,3 +1016,367 @@ a {
     gap: 4px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   The screen switch in the top bar, and the Finance screen.
+   Finance is one scrolling page: a strip of months, four tiles, then one band per
+   kind of charge. Every row in every band uses the same six columns at fixed
+   widths, so nothing sizes itself to its text.
+   --------------------------------------------------------------------------- */
+.screens {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  margin-left: 12px;
+}
+.screens a {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 14px;
+  text-decoration: none;
+}
+.screens a:hover {
+  color: var(--ink);
+}
+.screens a[aria-current="page"] {
+  background: var(--sunk);
+  color: var(--ink);
+}
+/* Two more tones for Finance. A tile or band takes its colour from its tone-* class,
+   so neither sets a tone of its own. */
+.tone-red {
+  --tone: var(--crit);
+}
+.tone-cyan {
+  --tone: var(--accent);
+}
+
+.fin {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px 20px 48px;
+  display: grid;
+  gap: 16px;
+}
+.fin-wait {
+  margin: 40px 0;
+  color: var(--ink-3);
+  font-family: var(--f-mono);
+  font-size: 13px;
+}
+
+/* Months: one button each, all the same size. The bar is that month's invoiced total. */
+.fin-months {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.fin-month {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  grid-template-rows: 20px 22px 18px;
+  column-gap: 10px;
+  align-items: center;
+  height: 92px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+.fin-month:hover {
+  border-color: var(--line-2);
+}
+.fin-month[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+.fin-month-name {
+  font-family: var(--f-display);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fin-month-name small {
+  font: 400 12px var(--f-mono);
+  color: var(--ink-3);
+}
+.fin-month-bar {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  border-radius: 3px;
+  background: var(--sunk);
+  overflow: hidden;
+}
+.fin-month-bar span {
+  display: block;
+  width: 100%;
+  min-height: 2px;
+  background: color-mix(in srgb, var(--tone-green) 70%, var(--sunk));
+}
+.fin-month-total {
+  grid-column: 1;
+  font: 500 16px var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-month-count {
+  grid-column: 1;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+/* Tiles: four, all the same size. */
+.fin-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.fin-tile {
+  display: grid;
+  grid-template-rows: 18px 34px 18px;
+  gap: 4px;
+  height: 104px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--tone) 22%, var(--line));
+  border-left: 3px solid color-mix(in srgb, var(--tone) 70%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--tone) 5%, var(--surface));
+}
+.fin-tile-label {
+  font-size: 13px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-tile-value {
+  font: 600 27px/34px var(--f-display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-tile-sub {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bands */
+.fin-sec {
+  border: 1px solid color-mix(in srgb, var(--tone) 18%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.fin-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 14px;
+  background: color-mix(in srgb, var(--tone) 9%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--tone) 18%, var(--line));
+}
+.fin-head h2 {
+  margin: 0;
+  font: 600 15px var(--f-display);
+  letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--tone) 55%, var(--ink));
+  white-space: nowrap;
+}
+.fin-head .count {
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink-3));
+}
+.fin-total {
+  margin-left: auto;
+  font: 500 13.5px var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.fin-empty {
+  margin: 0;
+  padding: 14px;
+  color: var(--ink-3);
+  font-size: 14px;
+}
+.fin-row {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr) 220px 150px 110px 170px;
+  align-items: center;
+  column-gap: 14px;
+  height: 52px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+}
+.fin-row:first-child {
+  border-top: 0;
+}
+.fin-row.is-quiet {
+  color: var(--ink-2);
+}
+.fin-client {
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-client:hover {
+  color: var(--accent);
+}
+.fin-what {
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-meter {
+  display: block;
+}
+.meter {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sunk);
+  overflow: hidden;
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--tone) 75%, var(--sunk));
+}
+.meter.is-over .meter-fill {
+  background: var(--crit);
+}
+.fin-note {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.25;
+}
+.fin-note b {
+  font: 500 13.5px var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-note small {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fin-note small.is-over {
+  color: var(--crit);
+}
+.fin-note small.is-under {
+  color: var(--warn);
+}
+.fin-amount {
+  text-align: right;
+  font: 500 14.5px var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fin-status {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.chip {
+  display: inline-block;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  font: 500 12px/22px var(--f-mono);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip.is-done {
+  border-color: color-mix(in srgb, var(--tone-green) 40%, var(--line));
+  color: color-mix(in srgb, var(--tone-green) 70%, var(--ink));
+  background: color-mix(in srgb, var(--tone-green) 8%, transparent);
+}
+.chip.is-due {
+  border-color: color-mix(in srgb, var(--tone-amber) 45%, var(--line));
+  color: color-mix(in srgb, var(--tone-amber) 80%, var(--ink));
+  background: color-mix(in srgb, var(--tone-amber) 9%, transparent);
+}
+.chip.is-part {
+  border-color: color-mix(in srgb, var(--tone-amber) 30%, var(--line));
+  color: var(--ink);
+}
+.fin-foot {
+  margin: 4px 2px 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+@media (max-width: 1099px) {
+  .fin-row {
+    grid-template-columns: 170px minmax(0, 1fr) 120px 130px 100px 150px;
+  }
+}
+@media (max-width: 800px) {
+  .fin-months {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .fin-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fin-row {
+    grid-template-columns: minmax(0, 1fr) 96px 132px;
+    grid-template-rows: 22px 20px;
+    row-gap: 2px;
+    height: 62px;
+  }
+  .fin-what {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 13px;
+  }
+  .fin-meter,
+  .fin-note {
+    display: none;
+  }
+  .fin-amount,
+  .fin-status {
+    grid-row: 1 / span 2;
+  }
+}
+/* On a phone the screen switch stands in for the title, so the bar still fits. */
+@media (max-width: 700px) {
+  .bar-title {
+    display: none;
+  }
+  .screens {
+    margin-left: 0;
+  }
+  .fin {
+    padding: 14px 12px 48px;
+  }
+}

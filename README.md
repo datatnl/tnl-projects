@@ -1,6 +1,6 @@
 # TNL projects
 
-One screen that shows where every Tell No Lies project sits, read live from Productive. Click a project for its detail. Changes made here are written to Productive, which is the only place anything is stored.
+Two screens, read live from Productive, which is the only place anything is stored. **Projects** shows where every Tell No Lies project sits. Click a project for its detail, and changes made there are written to Productive. **Finance** shows what has been invoiced, what is still to invoice and how the hours are running on every budget. It reads only.
 
 ## How it works
 
@@ -28,6 +28,36 @@ The panel shows two docs from the picked project in Productive, found by title: 
 Renaming a doc in Productive hides it from the panel. Where two docs in a project share a title, the one edited last is shown.
 
 Productive sends a doc's body as ProseMirror JSON. `src/lib/docbody.ts` turns that into headings, paragraphs and bullets, and shows a block type it does not know as plain text.
+
+## The Finance screen
+
+`/finance`, reached from the screen switch in the top bar. It reads every budget in Productive and writes nothing.
+
+Tell No Lies charges in three ways, and each budget says which through its **Charge type** field:
+
+- **Retainer.** A fixed fee for a month of hours. One budget per client per month.
+- **Block of hours.** Paid upfront and drawn down, with no expiry.
+- **Fixed project.** One price, invoiced when the work is finished.
+
+Xero issues the invoices. Productive's own invoices are not used. Each budget carries a **Xero invoices** text field, filled in from Xero at month end, one entry per invoice as `number, date, amount before GST`, with entries split by a semicolon or a new line:
+
+```
+INV-0902, 2026-10-30, 950.00; INV-0903, 2026-10-31, 950.00
+```
+
+Both fields are budget custom fields in Productive, named in `BUDGET_FIELDS` in `src/config/fields.ts`. `src/lib/invoices.ts` reads the invoice text.
+
+How the screen reads a month (the logic is `build()` in `src/components/Finance.tsx`):
+
+- The **month strip** shows the last six months, each with the total and count of invoices dated in it. Picking a month changes everything below.
+- A **retainer** belongs to the month its budget starts in. Its row shows hours worked against hours agreed. Over is flagged in red. Once the month is past, under is flagged in amber.
+- A **block** shows hours drawn down and hours left for as long as its budget is open.
+- A **fixed project** is in progress while its budget is open. Closing the budget is what says the work is finished.
+- **To invoice** lists what should have an invoice by the end of the picked month and does not: a retainer for that month or an earlier one, a block that has not been paid for, and a fixed project whose budget is closed. An item leaves the list when the invoices on its budget add up to its price.
+- **Invoices sent** lists every invoice dated in the picked month.
+- **No charge type set** lists open, priced budgets with nothing in Charge type. A budget with no price is left out everywhere.
+
+A budget's price is its budget total, and its hours are its worked and budgeted time. Productive's API sends money as a whole number of cents and time in minutes. As a guard, `moneyDivisor()` in `src/lib/data.ts` compares budget prices with their recorded invoices and reads the prices as dollars if that is what they turn out to be.
 
 ## Adding a field
 
