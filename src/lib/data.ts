@@ -7,6 +7,7 @@ import {
   ProductiveError,
   findProjectDocs,
   listBudgets,
+  listInvoices,
   listClosedTasks,
   listFieldOptions,
   listOpenTasks,
@@ -15,7 +16,7 @@ import {
   type RawProject,
 } from "@/lib/productive";
 import { cookies } from "next/headers";
-import type { BudgetRow, DocsPayload, DonePayload, FieldView, FinancePayload, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import type { BudgetRow, DocsPayload, DonePayload, FieldView, FinancePayload, InvoiceRow, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 import { parseInvoices } from "@/lib/invoices";
 import { DONE_LIMIT, PANEL_DOCS } from "@/config/panel";
 import { parseDocBody } from "@/lib/docbody";
@@ -204,18 +205,40 @@ function moneyDivisor(raw: { revenueRaw: number; invoiced: number }[]): number {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Every budget with its charge type, hours and invoices, for the Finance screen. Reads only. */
+/**
+ * Every budget with its charge type and hours, and every invoice in Productive, for the Finance screen. Reads only.
+ * Invoices come from Productive: one is created there when a charge is approved, and marked sent once it is
+ * raised in Xero. The Xero invoices text on a budget is kept for two things: settling whether Productive's money
+ * is in cents or dollars, and standing in for a budget that has no Productive invoice linked to it.
+ */
 export async function loadFinance(): Promise<FinancePayload> {
-  const raw = await listBudgets();
+  const [raw, inv] = await Promise.all([listBudgets(), listInvoices()]);
   const staged = raw.map((b) => {
-    const invoices = parseInvoices(b.customFields[BUDGET_FIELDS.invoices.productiveId]);
-    const invoiced = round2(invoices.reduce((sum, i) => sum + (i.amount || 0), 0));
-    return { b, invoices, invoiced, revenueRaw: b.revenueRaw };
+    const recorded = parseInvoices(b.customFields[BUDGET_FIELDS.invoices.productiveId]);
+    const invoiced = round2(recorded.reduce((sum, i) => sum + (i.amount || 0), 0));
+    return { b, recorded, invoiced, revenueRaw: b.revenueRaw };
   });
   const divisor = moneyDivisor(staged);
-  const budgets: BudgetRow[] = staged.map(({ b, invoices, invoiced }) => {
+  const byId = new Map(inv.invoices.map((i) => [i.id, i]));
+  const linksOf = new Map<string, { invoiceId: string; amount: number }[]>();
+  const budgetsOf = new Map<string, string[]>();
+  for (const x of inv.attributions) {
+    if (!byId.has(x.invoiceId)) continue;
+    linksOf.set(x.budgetId, [...(linksOf.get(x.budgetId) || []), { invoiceId: x.invoiceId, amount: round2(x.amountRaw / divisor) }]);
+    budgetsOf.set(x.invoiceId, [...(budgetsOf.get(x.invoiceId) || []), x.budgetId]);
+  }
+  const clientOf = new Map(raw.map((b) => [b.id, b.companyName]));
+  const budgets: BudgetRow[] = staged.map(({ b, recorded }) => {
     const option = b.customFields[BUDGET_FIELDS.chargeType.productiveId];
     const type = BUDGET_FIELDS.chargeType.options[String(option ?? "")] || "unset";
+    const links = linksOf.get(b.id) || [];
+    const sent = links.filter((l) => byId.get(l.invoiceId)?.sentOn);
+    const invoices = links.length
+      ? sent.map((l) => {
+          const i = byId.get(l.invoiceId)!;
+          return { number: i.number || "No number", date: i.invoicedOn, amount: l.amount };
+        })
+      : recorded;
     return {
       id: b.id,
       name: b.name || "(no name)",
@@ -229,10 +252,26 @@ export async function loadFinance(): Promise<FinancePayload> {
       hoursAgreed: round2(b.budgetedMinutes / 60),
       hoursWorked: round2(b.workedMinutes / 60),
       invoices,
-      invoiced,
+      invoiced: round2(invoices.reduce((sum, i) => sum + (i.amount || 0), 0)),
+      open: round2(links.filter((l) => !byId.get(l.invoiceId)?.sentOn).reduce((sum, l) => sum + l.amount, 0)),
+      recorded,
       internal: b.internal,
       url: `${PRODUCTIVE_APP_URL}/go/deals/${b.id}`,
     };
   });
-  return { fetchedAt: new Date().toISOString(), months: FINANCE_MONTHS, budgets };
+  const invoices: InvoiceRow[] = inv.invoices.map((i) => {
+    const budgetIds = budgetsOf.get(i.id) || [];
+    return {
+      id: i.id,
+      number: i.number,
+      subject: i.subject,
+      date: i.invoicedOn,
+      open: !i.sentOn,
+      amount: round2(i.amountRaw / divisor),
+      client: i.companyName || clientOf.get(budgetIds[0] || "") || "(no client)",
+      budgetIds,
+      url: `${PRODUCTIVE_APP_URL}/go/invoices/${i.id}`,
+    };
+  });
+  return { fetchedAt: new Date().toISOString(), months: FINANCE_MONTHS, budgets, invoices };
 }

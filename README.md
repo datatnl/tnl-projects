@@ -39,25 +39,34 @@ Tell No Lies charges in three ways, and each budget says which through its **Cha
 - **Block of hours.** Paid upfront and drawn down, with no expiry.
 - **Fixed project.** One price, invoiced when the work is finished.
 
-Xero issues the invoices. Productive's own invoices are not used. Each budget carries a **Xero invoices** text field, filled in from Xero at month end, one entry per invoice as `number, date, amount before GST`, with entries split by a semicolon or a new line:
+**How invoicing works.** Xero issues the invoices. Productive holds the list of what is to be raised:
+
+1. A deal is won, and a budget is created for it with its Charge type.
+2. When a charge is approved, an invoice is created in Productive, linked to the budget. It is a draft.
+3. Andrew raises the real invoice in Xero, then marks the Productive one sent.
+
+So an invoice in Productive that is not marked sent is **open**, and the open invoices are the list of what to raise in Xero. The screen reads Productive's invoices and their links to budgets (`listInvoices()` in `src/lib/productive.ts`).
+
+Each budget also carries a **Xero invoices** text field, one entry per invoice as `number, date, amount before GST`, with entries split by a semicolon or a new line:
 
 ```
 INV-0902, 2026-10-30, 950.00; INV-0903, 2026-10-31, 950.00
 ```
 
-Both fields are budget custom fields in Productive, named in `BUDGET_FIELDS` in `src/config/fields.ts`. `src/lib/invoices.ts` reads the invoice text.
+It was filled in from Xero for July to December 2026. The screen uses it for two things only: to settle whether Productive sends money in cents or dollars, and to stand in for a budget that has no Productive invoice linked to it. `src/lib/invoices.ts` reads it. Both budget fields are named in `BUDGET_FIELDS` in `src/config/fields.ts`.
 
 How the screen reads a month (the logic is `build()` in `src/components/Finance.tsx`):
 
-- The **month strip** shows the last six months, each with the total and count of invoices dated in it. Picking a month changes everything below.
+- The **month strip** shows the last six months, each with the total and count of sent invoices dated in it. Picking a month changes everything below.
+- **To invoice** lists the open invoices in Productive dated up to the end of the picked month. Nothing is worked out from budgets: a charge with no invoice in Productive is not yet approved, so it is not listed.
 - A **retainer** belongs to the month its budget starts in. Its row shows hours worked against hours agreed. Over is flagged in red. Once the month is past, under is flagged in amber.
 - A **block** shows hours drawn down and hours left for as long as its budget is open.
-- A **fixed project** is in progress while its budget is open. Closing the budget is what says the work is finished.
-- **To invoice** lists what should have an invoice by the end of the picked month and does not: a retainer for that month or an earlier one, a block that has not been paid for, and a fixed project whose budget is closed. An item leaves the list when the invoices on its budget add up to its price.
-- **Invoices sent** lists every invoice dated in the picked month.
+- A **fixed project** is listed while its budget is open.
+- Each budget row ends with where it stands: the numbers of its sent invoices once they add up to its price, **To invoice** while an open invoice is linked to it, and otherwise **No invoice yet**, **In progress** or the amount not invoiced.
+- **Invoices sent** lists every sent invoice dated in the picked month.
 - **No charge type set** lists open, priced budgets with nothing in Charge type. A budget on an internal project is not listed there, and a budget with no price is left out everywhere.
 
-A budget's price is its budget total, and its hours are its worked and budgeted time. Productive's API sends money as a whole number of cents and time in minutes. As a guard, `moneyDivisor()` in `src/lib/data.ts` compares budget prices with their recorded invoices and reads the prices as dollars if that is what they turn out to be.
+A budget's price is its budget total, and its hours are its worked and budgeted time. Productive's API sends money as a whole number of cents and time in minutes. As a guard, `moneyDivisor()` in `src/lib/data.ts` compares budget prices with the Xero invoices recorded on them and reads the money as dollars if that is what it turns out to be.
 
 ## Adding a field
 

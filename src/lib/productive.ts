@@ -391,3 +391,62 @@ export async function listBudgets(): Promise<RawBudget[]> {
   }
   return [...seen.values()];
 }
+
+export interface RawInvoice {
+  id: string;
+  /** Empty until the invoice is finalised. */
+  number: string;
+  subject: string;
+  invoicedOn: string | null;
+  /** Set once the invoice is marked sent in Productive, which Andrew does when it is raised in Xero. */
+  sentOn: string | null;
+  amountRaw: number;
+  companyName: string;
+}
+export interface RawAttribution {
+  invoiceId: string;
+  budgetId: string;
+  amountRaw: number;
+}
+
+const refId = (r: JsonApiResource, ...names: string[]): string => {
+  for (const name of names) {
+    const ref = r.relationships?.[name]?.data;
+    if (ref && !Array.isArray(ref)) return String(ref.id);
+  }
+  return "";
+};
+
+/**
+ * Every invoice in Productive, with the budgets each one is linked to. Credit notes are left out.
+ * If Productive will not list the links, the invoices still come back, with no budget.
+ */
+export async function listInvoices(): Promise<{ invoices: RawInvoice[]; attributions: RawAttribution[] }> {
+  const got = await listWithInclude("/invoices", "company");
+  const lookup = index(got.included);
+  const invoices = got.data
+    .filter((r) => Number(r.attributes?.invoice_type ?? 1) !== 2)
+    .map((r) => {
+      const a = r.attributes || {};
+      return {
+        id: String(r.id),
+        number: String(a.number || "").trim(),
+        subject: String(a.subject || "").trim(),
+        invoicedOn: str(a.invoiced_on),
+        sentOn: str(a.sent_on),
+        amountRaw: num(a.amount),
+        companyName: String(related(r, "company", lookup)?.attributes?.name || "").trim(),
+      };
+    });
+  let links: JsonApiResource[] = [];
+  try {
+    links = (await list("/invoice_attributions")).data;
+  } catch (e) {
+    if (!refused(e)) throw e;
+  }
+  const attributions = links
+    .map((r) => ({ invoiceId: refId(r, "invoice"), budgetId: refId(r, "budget", "deal"), amountRaw: num(r.attributes?.amount) }))
+    .filter((x) => x.invoiceId && x.budgetId);
+  return { invoices, attributions };
+}
+

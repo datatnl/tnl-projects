@@ -1,23 +1,25 @@
 "use client";
 
 /**
- * The Finance screen. It reads every budget from Productive through /api/finance
- * and writes nothing. A budget's charge type and its Xero invoices are custom
- * fields on the budget (src/config/fields.ts), filled in outside this app.
+ * The Finance screen. It reads every budget and every invoice from Productive through
+ * /api/finance and writes nothing.
+ *
+ * How Andrew invoices: when a charge is approved, an invoice is created in Productive.
+ * He raises the real one in Xero, then marks the Productive one sent. So an invoice that
+ * is not marked sent is open, and the open ones are his list of what to raise in Xero.
  *
  * How a month is read:
- *   - A retainer belongs to the month its budget starts in. It is to invoice until
- *     its recorded invoices add up to its price, whether the budget is open or closed.
- *     One left over from an earlier month stays on the To invoice list.
- *   - A block of hours is invoiced upfront and then drawn down.
- *   - A fixed project is in progress while its budget is open. Once the budget is
- *     closed it is to invoice, until its invoices add up to its price.
  *   - An invoice belongs to the month of its own date.
+ *   - To invoice lists the open invoices dated up to the end of the picked month.
+ *   - A retainer belongs to the month its budget starts in.
+ *   - A block of hours is drawn down for as long as its budget is open.
+ *   - A fixed project is in progress while its budget is open.
+ *   - A budget counts as invoiced once the sent invoices linked to it add up to its price.
  *   - A budget with no charge type is listed apart, unless it is on an internal project.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Screens from "@/components/Screens";
-import type { BudgetRow, FinancePayload } from "@/lib/types";
+import type { BudgetRow, FinancePayload, InvoiceRow } from "@/lib/types";
 
 interface ApiError {
   error: string;
@@ -77,7 +79,7 @@ function whatOf(b: BudgetRow): string {
   return b.name;
 }
 
-interface InvoiceRow {
+interface Line {
   key: string;
   number: string;
   date: string | null;
@@ -86,27 +88,31 @@ interface InvoiceRow {
   what: string;
   url: string;
   month: string | null;
+  open: boolean;
 }
 
-function build(budgets: BudgetRow[], sel: string, current: string, months: string[]) {
+function build(budgets: BudgetRow[], invoices: InvoiceRow[], sel: string, current: string, months: string[]) {
   const byClient = (a: BudgetRow, b: BudgetRow) => a.client.localeCompare(b.client) || a.name.localeCompare(b.name);
-  const invoices: InvoiceRow[] = [];
-  for (const b of budgets) {
-    for (const i of b.invoices) {
-      invoices.push({
-        key: `${b.id}:${i.number}`,
-        number: i.number,
-        date: i.date,
-        amount: i.amount || 0,
-        client: b.client,
-        what: whatOf(b),
-        url: b.url,
-        month: monthKey(i.date),
-      });
-    }
-  }
+  const byDate = (a: Line, b: Line) => (a.date || "").localeCompare(b.date || "") || a.client.localeCompare(b.client) || a.number.localeCompare(b.number);
+  const budgetOf = new Map(budgets.map((b) => [b.id, b]));
+  const lines: Line[] = invoices.map((i) => {
+    const b = i.budgetIds.length === 1 ? budgetOf.get(i.budgetIds[0]) : undefined;
+    return {
+      key: i.id,
+      number: i.number,
+      date: i.date,
+      amount: i.amount || 0,
+      client: i.client,
+      // A typed budget says what the invoice is for better than its subject line does.
+      what: b && b.type !== "unset" ? whatOf(b) : i.subject || (b ? b.name : "Invoice"),
+      url: i.url,
+      month: monthKey(i.date),
+      open: i.open,
+    };
+  });
+  const raised = lines.filter((i) => !i.open);
   const perMonth = months.map((key) => {
-    const rows = invoices.filter((i) => i.month === key);
+    const rows = raised.filter((i) => i.month === key);
     return { key, count: rows.length, total: round2(rows.reduce((s, i) => s + i.amount, 0)) };
   });
   const priced = budgets.filter((b) => b.price > 0).sort(byClient);
@@ -114,18 +120,9 @@ function build(budgets: BudgetRow[], sel: string, current: string, months: strin
   const retainers = priced.filter((b) => b.type === "retainer" && monthKey(b.start) === sel);
   const blocks = priced.filter((b) => b.type === "block" && !b.closedAt && startedBy(b));
   const fixed = priced.filter((b) => b.type === "fixed" && !b.closedAt && startedBy(b));
-  const toInvoice = [
-    ...priced
-      .filter((b) => b.type === "retainer" && startedBy(b) && !settled(b))
-      .map((b) => ({ b, why: monthKey(b.start) === sel ? "Retainer month" : "Earlier month" })),
-    ...priced.filter((b) => b.type === "block" && startedBy(b) && !settled(b)).map((b) => ({ b, why: "Paid upfront" })),
-    ...priced
-      .filter((b) => b.type === "fixed" && b.closedAt && (monthKey(b.closedAt) || "") <= sel && !settled(b))
-      .map((b) => ({ b, why: "Finished" })),
-  ];
-  const sent = invoices
-    .filter((i) => i.month === sel)
-    .sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.number.localeCompare(b.number));
+  // Open invoices dated up to the end of the picked month. One with no date is always listed.
+  const toInvoice = lines.filter((i) => i.open && (i.month || "") <= sel).sort(byDate);
+  const sent = raised.filter((i) => i.month === sel).sort(byDate);
   // An internal budget is nobody's to invoice, so it is not chased for a charge type.
   const unset = priced.filter((b) => b.type === "unset" && !b.closedAt && !b.internal);
   const over = retainers.filter((b) => b.hoursWorked > b.hoursAgreed + 0.001).length;
@@ -140,11 +137,21 @@ function build(budgets: BudgetRow[], sel: string, current: string, months: strin
     unset,
     over,
     hoursLeft,
-    toInvoiceTotal: round2(toInvoice.reduce((s, r) => s + owing(r.b), 0)),
+    toInvoiceTotal: round2(toInvoice.reduce((s, i) => s + i.amount, 0)),
     sentTotal: round2(sent.reduce((s, i) => s + i.amount, 0)),
     wip: round2(fixed.reduce((s, b) => s + owing(b), 0)),
     past: sel < current,
   };
+}
+
+/** Where a budget stands on invoicing: raised, waiting in Productive to be raised, or nothing created yet. */
+function Billing({ b }: { b: BudgetRow }) {
+  if (settled(b)) return <span className="chip is-done">{numbers(b)}</span>;
+  if (b.open > 0) return <span className="chip is-due">To invoice</span>;
+  if (b.type === "fixed") {
+    return b.invoiced > 0 ? <span className="chip is-part">{money(owing(b))} not invoiced</span> : <span className="chip">In progress</span>;
+  }
+  return <span className="chip">No invoice yet</span>;
 }
 
 /** A bar for hours used against hours agreed. Over the agreed hours it fills and turns red. */
@@ -258,7 +265,7 @@ export default function Finance() {
   const months = useMemo(() => (today ? lastMonths(data?.months || 6, today) : []), [today, data]);
   const current = months[months.length - 1] || "";
   const sel = picked && months.includes(picked) ? picked : current;
-  const view = useMemo(() => (data && sel ? build(data.budgets, sel, current, months) : null), [data, sel, current, months]);
+  const view = useMemo(() => (data && sel ? build(data.budgets, data.invoices || [], sel, current, months) : null), [data, sel, current, months]);
   const peak = view ? Math.max(1, ...view.perMonth.map((m) => m.total)) : 1;
   const monthName = sel ? longOf(sel) : "";
 
@@ -324,7 +331,7 @@ export default function Finance() {
                 <span className="fin-tile-label">To invoice</span>
                 <span className="fin-tile-value">{money(view.toInvoiceTotal)}</span>
                 <span className="fin-tile-sub">
-                  {view.toInvoice.length} {view.toInvoice.length === 1 ? "item" : "items"}, no invoice yet
+                  {view.toInvoice.length} open in Productive
                 </span>
               </div>
               <div className="fin-tile tone-red">
@@ -348,18 +355,20 @@ export default function Finance() {
               title="To invoice"
               count={view.toInvoice.length}
               total={view.toInvoice.length ? money(view.toInvoiceTotal) : undefined}
-              empty={`Nothing left to invoice up to the end of ${monthName}.`}
+              empty={`No open invoice in Productive up to the end of ${monthName}.`}
             >
-              {view.toInvoice.map(({ b, why }) => (
-                <div className="fin-row" key={b.id}>
-                  <Client b={b} />
-                  <span className="fin-what">{whatOf(b)}</span>
+              {view.toInvoice.map((i) => (
+                <div className="fin-row" key={i.key}>
+                  <a className="fin-client" href={i.url} target="_blank" rel="noreferrer" title="Open the invoice in Productive.">
+                    {i.client}
+                  </a>
+                  <span className="fin-what">{i.what}</span>
                   <span className="fin-meter" />
                   <span className="fin-note">
-                    <b>{why}</b>
-                    <small>{b.invoiced > 0 ? `${money(b.invoiced)} already invoiced` : "Nothing invoiced yet"}</small>
+                    <b>{dayOf(i.date)}</b>
+                    <small>{i.number ? `${i.number}, not marked sent` : "Draft in Productive"}</small>
                   </span>
-                  <span className="fin-amount">{money(owing(b))}</span>
+                  <span className="fin-amount">{money(i.amount)}</span>
                   <span className="fin-status">
                     <span className="chip is-due">To invoice</span>
                   </span>
@@ -384,7 +393,7 @@ export default function Finance() {
                   <Hours b={b} final={view.past} />
                   <span className="fin-amount">{money(b.price)}</span>
                   <span className="fin-status">
-                    {settled(b) ? <span className="chip is-done">{numbers(b)}</span> : <span className="chip is-due">To invoice</span>}
+                    <Billing b={b} />
                   </span>
                 </div>
               ))}
@@ -407,7 +416,7 @@ export default function Finance() {
                   <Hours b={b} final={false} />
                   <span className="fin-amount">{money(b.price)}</span>
                   <span className="fin-status">
-                    {settled(b) ? <span className="chip is-done">{numbers(b)}</span> : <span className="chip is-due">To invoice</span>}
+                    <Billing b={b} />
                   </span>
                 </div>
               ))}
@@ -430,13 +439,7 @@ export default function Finance() {
                   <Hours b={b} final={false} />
                   <span className="fin-amount">{money(b.price)}</span>
                   <span className="fin-status">
-                    {settled(b) ? (
-                      <span className="chip is-done">{numbers(b)}</span>
-                    ) : b.invoiced > 0 ? (
-                      <span className="chip is-part">{money(owing(b))} to bill</span>
-                    ) : (
-                      <span className="chip">In progress</span>
-                    )}
+                    <Billing b={b} />
                   </span>
                 </div>
               ))}
@@ -447,11 +450,11 @@ export default function Finance() {
               title={`Invoices sent, ${monthName}`}
               count={view.sent.length}
               total={view.sent.length ? money(view.sentTotal) : undefined}
-              empty={`No invoice is recorded for ${monthName}.`}
+              empty={`No invoice was marked sent for ${monthName}.`}
             >
               {view.sent.map((i) => (
                 <div className="fin-row" key={i.key}>
-                  <a className="fin-client" href={i.url} target="_blank" rel="noreferrer" title="Open the budget in Productive.">
+                  <a className="fin-client" href={i.url} target="_blank" rel="noreferrer" title="Open the invoice in Productive.">
                     {i.client}
                   </a>
                   <span className="fin-what">{i.what}</span>
@@ -461,7 +464,7 @@ export default function Finance() {
                   </span>
                   <span className="fin-amount">{money(i.amount)}</span>
                   <span className="fin-status">
-                    <span className="chip is-done">{i.number}</span>
+                    <span className="chip is-done">{i.number || "No number"}</span>
                   </span>
                 </div>
               ))}
@@ -489,7 +492,7 @@ export default function Finance() {
             )}
 
             <p className="fin-foot">
-              Amounts are before GST. Hours and prices come from each budget in Productive. Invoices are the ones recorded on the budget from Xero.
+              Amounts are before GST. Hours and prices come from each budget in Productive. Invoices are the ones in Productive. One is open until it is marked sent there.
             </p>
           </>
         )}

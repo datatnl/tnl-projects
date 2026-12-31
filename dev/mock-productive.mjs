@@ -165,7 +165,46 @@ const BUDGETS = [
   // On the internal project (112), with a price and no charge type, as Productive holds the real one.
   ["9014", "Internal tooling", "c0", 0, null, 2200, 480, 600, null, [], "112"],
   ["9015", "TILL - Old loose hours", "c10", 5, null, 2200, 0, 600, null, [], "111"],
+  // Closed, with no charge type. It holds the Productive invoice for half of the data layer job (9009).
+  ["9016", "SALT - Data layer first half", "c7", 2, 2, 9875, 0, 0, null, [], "108"],
 ];
+
+// Invoices in Productive. One is created when a charge is approved and marked sent once it is raised in Xero.
+// [id, number ("" for a draft), subject, months back, day, dollars before GST, sent, budget id or null, company id, type (2 is a credit note)]
+const INVOICES = [
+  ["7101", "2026-41", "HARB - Retainer", 0, 1, 5940, true, "9001", "c1"],
+  ["7102", "", "KEST - Retainer", 0, 2, 2160, false, "9002", "c2"],
+  ["7103", "2026-38", "NORT - Retainer", 1, 28, 1900, true, "9004", "c3"],
+  ["7104", "2026-39", "KEST - Retainer", 1, 28, 2160, true, "9005", "c2"],
+  ["7105", "2026-30", "MARL - Block hours 100", 3, 23, 20000, true, "9006", "c4"],
+  ["7106", "", "OSTL - Block 40", 0, 5, 7600, false, "9007", "c5"],
+  ["7107", "INV-1900", "BRIG - Dashboard", 4, 28, 7500, true, "9008", "c6"],
+  ["7108", "2026-33", "SALT - Data layer first half", 2, 28, 9875, true, "9016", "c7"],
+  ["7109", "", "REDG - Implementation", 1, 28, 9880, false, "9011", "c9"],
+  ["7110", "2026-37", "One-off workshop", 1, 15, 500, true, null, "c3"],
+  ["7111", "CN-01", "A credit note", 0, 3, 500, true, null, "c3", 2],
+];
+const invoice = ([id, number, subject, back, day, amount, sent, , co, type], dollars) => ({
+  id,
+  type: "invoices",
+  attributes: {
+    number: number || null,
+    subject,
+    invoice_type: type || 1,
+    invoiced_on: monthStart(back, day),
+    finalized_on: number ? monthStart(back, day) : null,
+    sent_on: sent ? monthStart(back, day) : null,
+    amount: dollars ? amount : amount * 100,
+    currency: "AUD",
+  },
+  relationships: { company: { data: { type: "companies", id: co } } },
+});
+const attribution = ([id, , , , , amount, , budgetId], dollars) => ({
+  id: `a${id}`,
+  type: "invoice_attributions",
+  attributes: { amount: dollars ? amount : amount * 100 },
+  relationships: { invoice: { data: { type: "invoices", id } }, budget: { data: { type: "deals", id: budgetId } } },
+});
 const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invoices, proj], dollars) => {
   const cf = {};
   if (type) cf["435049"] = type;
@@ -231,6 +270,17 @@ http
         ...(inc.includes("project") ? [...projects.values()].map(project) : []),
       ];
       return send(res, 200, { data, included, meta });
+    }
+    // Invoices, and their links to budgets. A token of "deaf" stands for a Productive that will not list the links.
+    if (req.method === "GET" && path === "/invoices") {
+      const token = req.headers["x-auth-token"];
+      const included = (q.get("include") || "").includes("company") ? Object.keys(COMPANIES).map(company) : [];
+      return send(res, 200, { data: INVOICES.map((i) => invoice(i, token === "dollars")), included, meta });
+    }
+    if (req.method === "GET" && path === "/invoice_attributions") {
+      const token = req.headers["x-auth-token"];
+      if (token === "deaf") return send(res, 400, { errors: [{ status: "400", title: "Invalid", detail: "not listable" }] });
+      return send(res, 200, { data: INVOICES.filter((i) => i[7]).map((i) => attribution(i, token === "dollars")), included: [], meta });
     }
     const one = /^\/projects\/(\d+)$/.exec(path);
     if (one && projects.has(one[1])) {

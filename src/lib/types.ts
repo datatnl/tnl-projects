@@ -123,10 +123,36 @@ export interface BudgetRow {
   price: number;
   hoursAgreed: number;
   hoursWorked: number;
+  /**
+   * The invoices that count as raised for this budget: the Productive invoices linked to it and marked sent.
+   * A budget with no Productive invoice linked falls back to the Xero invoices recorded on it.
+   */
   invoices: InvoiceLine[];
   invoiced: number;
+  /** Productive invoices linked to this budget and not yet marked sent, added up. */
+  open: number;
+  /** The Xero invoices text kept on the budget, as read. */
+  recorded: InvoiceLine[];
   /** A budget on an internal project. It needs no charge type. */
   internal: boolean;
+  url: string;
+}
+
+/**
+ * One invoice in Productive. Andrew creates it when a charge is approved, raises the real one in Xero,
+ * then marks this one sent. Until then it is open, and the open ones are his list of what to raise.
+ */
+export interface InvoiceRow {
+  id: string;
+  number: string;
+  subject: string;
+  date: string | null;
+  open: boolean;
+  /** Before GST. */
+  amount: number;
+  client: string;
+  /** The budgets it is linked to. Usually one. */
+  budgetIds: string[];
   url: string;
 }
 
@@ -134,4 +160,5 @@ export interface FinancePayload {
   fetchedAt: string;
   months: number;
   budgets: BudgetRow[];
+  invoices: InvoiceRow[];
 }
