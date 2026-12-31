@@ -145,9 +145,11 @@ fin() { printf '%s' "$FIN" | python3 -I -c "import json,sys
 d=json.load(sys.stdin); B={b['id']:b for b in d['budgets']}
 print(eval(sys.argv[1]))" "$1"; }
 check "the Finance page loads when signed in" "200" "$(code -b "$JAR" "$APP/finance")"
-check "every budget loads, open and closed, and the sales deal is dropped" "13" "$(fin "len(d['budgets'])")"
+check "every budget loads, open and closed, and the sales deal is dropped" "15" "$(fin "len(d['budgets'])")"
 check "a closed budget is there, from the second list" "True" "$(fin "bool(B['9003']['closedAt'])")"
 check "the charge type comes from the budget's field" "retainer block fixed" "$(fin "' '.join([B['9001']['type'],B['9006']['type'],B['9008']['type']])")"
+check "a budget on an internal project is marked internal, and a client one is not" "True False" "$(fin "str(B['9014']['internal'])+' '+str(B['9015']['internal'])")"
+check "a budget with no project is not internal" "False" "$(fin "B['9013']['internal']")"
 check "a budget with no charge type says so" "unset" "$(fin "B['9012']['type']")"
 check "the price is in dollars" "7500" "$(fin "B['9008']['price']")"
 check "the price is the whole budget, not what has been earned so far" "1750" "$(fin "B['9010']['price']")"
@@ -165,13 +167,13 @@ stop_app
 echo "A Productive that refuses the newer budget filter"
 start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=plain APP_PASSWORD="$PW"
 login >/dev/null
-check "budgets still load, by the older filter name" "13" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
+check "budgets still load, by the older filter name" "15" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
 stop_app
 
 echo "A Productive that refuses the closed-budget filter"
 start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=deaf APP_PASSWORD="$PW"
 login >/dev/null
-check "the open budgets still load" "9" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
+check "the open budgets still load" "11" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
 stop_app
 
 echo "A Productive that sends money in dollars"

@@ -125,6 +125,8 @@ export interface BudgetRow {
   hoursWorked: number;
   invoices: InvoiceLine[];
   invoiced: number;
+  /** A budget on an internal project. It needs no charge type. */
+  internal: boolean;
   url: string;
 }
 

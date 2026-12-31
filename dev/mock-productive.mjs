@@ -162,8 +162,11 @@ const BUDGETS = [
   ["9011", "REDG - Implementation", "c9", 4, 1, 9880, 120, 3000, "699595", []],
   ["9012", "TILL - Loose hours", "c10", 2, null, 2200, 225, 600, null, []],
   ["9013", "Internal Budget", "c0", 6, null, 0, 7035, 600, null, []],
+  // On the internal project (112), with a price and no charge type, as Productive holds the real one.
+  ["9014", "Internal tooling", "c0", 0, null, 2200, 480, 600, null, [], "112"],
+  ["9015", "TILL - Old loose hours", "c10", 5, null, 2200, 0, 600, null, [], "111"],
 ];
-const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invoices], dollars) => {
+const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invoices, proj], dollars) => {
   const cf = {};
   if (type) cf["435049"] = type;
   if (invoices.length) cf["435050"] = invoices.map(([n, b, d, amt]) => `${n}, ${monthStart(b, d)}, ${amt}`).join("; ");
@@ -185,7 +188,7 @@ const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invo
       budgeted_time: budgeted,
       custom_fields: Object.keys(cf).length ? cf : null,
     },
-    relationships: { company: { data: { type: "companies", id: co } }, project: { data: null } },
+    relationships: { company: { data: { type: "companies", id: co } }, project: { data: proj ? { type: "projects", id: proj } : null } },
   };
 };
 const SALES_DEAL = { id: "9099", type: "deals", attributes: { name: "A sales deal", budget: false, revenue: 500000, custom_fields: null }, relationships: {} };
@@ -222,7 +225,11 @@ http
       const rows = BUDGETS.filter((b) => (b[4] !== null) === wantClosed).map((b) => budget(b, token === "dollars"));
       // One sales deal slips through, marked as not a budget, to check the app drops it.
       const data = wantClosed ? rows : [...rows, SALES_DEAL];
-      const included = (q.get("include") || "").includes("company") ? Object.keys(COMPANIES).map(company) : [];
+      const inc = q.get("include") || "";
+      const included = [
+        ...(inc.includes("company") ? Object.keys(COMPANIES).map(company) : []),
+        ...(inc.includes("project") ? [...projects.values()].map(project) : []),
+      ];
       return send(res, 200, { data, included, meta });
     }
     const one = /^\/projects\/(\d+)$/.exec(path);

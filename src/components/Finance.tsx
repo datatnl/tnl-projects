@@ -13,6 +13,7 @@
  *   - A fixed project is in progress while its budget is open. Once the budget is
  *     closed it is to invoice, until its invoices add up to its price.
  *   - An invoice belongs to the month of its own date.
+ *   - A budget with no charge type is listed apart, unless it is on an internal project.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Screens from "@/components/Screens";
@@ -125,7 +126,8 @@ function build(budgets: BudgetRow[], sel: string, current: string, months: strin
   const sent = invoices
     .filter((i) => i.month === sel)
     .sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.number.localeCompare(b.number));
-  const unset = priced.filter((b) => b.type === "unset" && !b.closedAt);
+  // An internal budget is nobody's to invoice, so it is not chased for a charge type.
+  const unset = priced.filter((b) => b.type === "unset" && !b.closedAt && !b.internal);
   const over = retainers.filter((b) => b.hoursWorked > b.hoursAgreed + 0.001).length;
   const hoursLeft = round2(blocks.reduce((s, b) => s + Math.max(0, b.hoursAgreed - b.hoursWorked), 0));
   return {

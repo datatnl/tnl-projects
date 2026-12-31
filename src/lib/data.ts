@@ -230,6 +230,7 @@ export async function loadFinance(): Promise<FinancePayload> {
       hoursWorked: round2(b.workedMinutes / 60),
       invoices,
       invoiced,
+      internal: b.internal,
       url: `${PRODUCTIVE_APP_URL}/go/deals/${b.id}`,
     };
   });

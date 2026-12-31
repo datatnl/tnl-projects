@@ -55,7 +55,7 @@ How the screen reads a month (the logic is `build()` in `src/components/Finance.
 - A **fixed project** is in progress while its budget is open. Closing the budget is what says the work is finished.
 - **To invoice** lists what should have an invoice by the end of the picked month and does not: a retainer for that month or an earlier one, a block that has not been paid for, and a fixed project whose budget is closed. An item leaves the list when the invoices on its budget add up to its price.
 - **Invoices sent** lists every invoice dated in the picked month.
-- **No charge type set** lists open, priced budgets with nothing in Charge type. A budget with no price is left out everywhere.
+- **No charge type set** lists open, priced budgets with nothing in Charge type. A budget on an internal project is not listed there, and a budget with no price is left out everywhere.
 
 A budget's price is its budget total, and its hours are its worked and budgeted time. Productive's API sends money as a whole number of cents and time in minutes. As a guard, `moneyDivisor()` in `src/lib/data.ts` compares budget prices with their recorded invoices and reads the prices as dollars if that is what they turn out to be.
 

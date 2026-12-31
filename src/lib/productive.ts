@@ -329,6 +329,8 @@ export interface RawBudget {
   revenueRaw: number;
   workedMinutes: number;
   budgetedMinutes: number;
+  /** True when the budget belongs to an internal project, by the same rule the Projects screen uses. */
+  internal: boolean;
   customFields: CustomFields;
 }
 
@@ -353,6 +355,7 @@ function toBudget(r: JsonApiResource, lookup: Map<string, JsonApiResource>): Raw
     revenueRaw: num(a.budget_total) || num(a.revenue),
     workedMinutes: num(a.worked_time),
     budgetedMinutes: num(a.budgeted_time ?? a.estimated_time),
+    internal: Number(related(r, "project", lookup)?.attributes?.project_type_id) === 1,
     customFields: customFieldsOf(a),
   };
 }
