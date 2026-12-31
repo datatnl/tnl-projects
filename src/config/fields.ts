@@ -161,3 +161,34 @@ export const BUDGET_FIELDS = {
 
 /** How many months the Finance screen shows, ending with the current one. */
 export const FINANCE_MONTHS = 6;
+
+/** The two deal fields the Deals screen reads. Both are filled in outside the app. */
+export const DEAL_FIELDS = {
+  lastContacted: { productiveId: "435069", label: "Last contacted" },
+  nextStep: { productiveId: "435070", label: "Next step" },
+};
+
+export type DealStageKind = "board" | "closed" | "group";
+
+/**
+ * Every deal stage in Productive, in the order the Deals screen shows them, by deal status id.
+ * "board" stages are the Active Deals pipeline, where a deal moves from one to the next.
+ * "closed" stages are won and lost. "group" stages are the Prospecting pipeline, where the
+ * stage says who the prospect is and a deal does not move.
+ */
+export const DEAL_STAGES: { id: string; label: string; tone: string; kind: DealStageKind }[] = [
+  { id: "687310", label: "Initial Discussions", tone: "violet", kind: "board" },
+  { id: "687311", label: "Real and Progressing", tone: "green", kind: "board" },
+  { id: "687312", label: "Stalled/Waiting", tone: "amber", kind: "board" },
+  { id: "687313", label: "Won Deals", tone: "slate", kind: "closed" },
+  { id: "687314", label: "Lost Deals", tone: "slate", kind: "closed" },
+  { id: "712677", label: "Past Clients", tone: "green", kind: "group" },
+  { id: "712678", label: "Marketing Agencies", tone: "violet", kind: "group" },
+  { id: "712680", label: "Non-marketing Agencies", tone: "cyan", kind: "group" },
+  { id: "712675", label: "Tech Partnership Ideas", tone: "amber", kind: "group" },
+  { id: "712681", label: "Company Direct", tone: "slate", kind: "group" },
+];
+
+/** A deal with no contact for this many days is flagged as quiet. */
+export const DEAL_QUIET_DAYS = 14;
+

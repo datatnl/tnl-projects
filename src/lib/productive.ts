@@ -450,3 +450,41 @@ export async function listInvoices(): Promise<{ invoices: RawInvoice[]; attribut
   return { invoices, attributions };
 }
 
+export interface RawDeal {
+  id: string;
+  name: string;
+  companyName: string;
+  statusId: string;
+  statusName: string;
+  /** The deal's value as Productive sends it. The unit is settled in data.ts. */
+  valueRaw: number;
+  customFields: CustomFields;
+}
+
+/** Every sales deal. In Productive a sales deal is a deal of type 1, and a budget is type 2. */
+export async function listDeals(): Promise<RawDeal[]> {
+  let got: { data: JsonApiResource[]; included: JsonApiResource[] };
+  try {
+    got = await listWithInclude("/deals?filter[type]=1", "company,deal_status");
+  } catch (e) {
+    // An older name for the same filter.
+    if (!refused(e)) throw e;
+    got = await listWithInclude("/deals?filter[stage_type]=1", "company,deal_status");
+  }
+  const lookup = index(got.included);
+  return got.data
+    .filter((r) => r.attributes?.budget !== true)
+    .map((r) => {
+      const a = r.attributes || {};
+      return {
+        id: String(r.id),
+        name: String(a.name || "").trim(),
+        companyName: String(related(r, "company", lookup)?.attributes?.name || "").trim(),
+        statusId: refId(r, "deal_status"),
+        statusName: String(related(r, "deal_status", lookup)?.attributes?.name || "").trim(),
+        valueRaw: num(a.revenue) || num(a.budget_total),
+        customFields: customFieldsOf(a),
+      };
+    });
+}
+

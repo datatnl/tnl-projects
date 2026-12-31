@@ -1,12 +1,24 @@
 /**
  * Shapes Productive's records into what the screens use. Server only.
  */
-import { BUDGET_FIELDS, FIELDS, FINANCE_MONTHS, GLANCE, PRODUCTIVE_APP_URL, type FieldDef, type FieldOption } from "@/config/fields";
+import {
+  BUDGET_FIELDS,
+  DEAL_FIELDS,
+  DEAL_QUIET_DAYS,
+  DEAL_STAGES,
+  FIELDS,
+  FINANCE_MONTHS,
+  GLANCE,
+  PRODUCTIVE_APP_URL,
+  type FieldDef,
+  type FieldOption,
+} from "@/config/fields";
 import { COOKIE, verifySession } from "@/lib/session";
 import {
   ProductiveError,
   findProjectDocs,
   listBudgets,
+  listDeals,
   listInvoices,
   listClosedTasks,
   listFieldOptions,
@@ -16,7 +28,7 @@ import {
   type RawProject,
 } from "@/lib/productive";
 import { cookies } from "next/headers";
-import type { BudgetRow, DocsPayload, DonePayload, FieldView, FinancePayload, InvoiceRow, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
+import type { BudgetRow, DealRow, DealsPayload, DocsPayload, DonePayload, FieldView, FinancePayload, InvoiceRow, Payload, ProjectRow, TaskRow, TasksPayload, Value } from "@/lib/types";
 import { parseInvoices } from "@/lib/invoices";
 import { DONE_LIMIT, PANEL_DOCS } from "@/config/panel";
 import { parseDocBody } from "@/lib/docbody";
@@ -275,3 +287,35 @@ export async function loadFinance(): Promise<FinancePayload> {
   });
   return { fetchedAt: new Date().toISOString(), months: FINANCE_MONTHS, budgets, invoices };
 }
+
+/**
+ * Every sales deal with its stage, value, last contact and next step, for the Deals screen. Reads only.
+ * Deals carry almost nothing to judge the money unit by, so it is settled from the budgets, the same way
+ * the Finance screen settles it.
+ */
+export async function loadDeals(): Promise<DealsPayload> {
+  const [raw, budgets] = await Promise.all([listDeals(), listBudgets()]);
+  const divisor = moneyDivisor(
+    budgets.map((b) => ({
+      revenueRaw: b.revenueRaw,
+      invoiced: parseInvoices(b.customFields[BUDGET_FIELDS.invoices.productiveId]).reduce((sum, i) => sum + (i.amount || 0), 0),
+    })),
+  );
+  const deals: DealRow[] = raw.map((d) => {
+    const last = d.customFields[DEAL_FIELDS.lastContacted.productiveId];
+    const next = d.customFields[DEAL_FIELDS.nextStep.productiveId];
+    return {
+      id: d.id,
+      name: d.name || "(no name)",
+      client: d.companyName || "(no client)",
+      stageId: d.statusId,
+      stageName: d.statusName,
+      value: round2(d.valueRaw / divisor),
+      lastContacted: typeof last === "string" && /^\d{4}-\d{2}-\d{2}/.test(last) ? last.slice(0, 10) : null,
+      nextStep: typeof next === "string" ? next.trim().slice(0, 200) : "",
+      url: `${PRODUCTIVE_APP_URL}/go/deals/${d.id}`,
+    };
+  });
+  return { fetchedAt: new Date().toISOString(), quietDays: DEAL_QUIET_DAYS, stages: DEAL_STAGES, deals };
+}
+

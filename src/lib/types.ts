@@ -162,3 +162,34 @@ export interface FinancePayload {
   budgets: BudgetRow[];
   invoices: InvoiceRow[];
 }
+
+/** One sales deal as the Deals screen uses it. */
+export interface DealRow {
+  id: string;
+  name: string;
+  client: string;
+  stageId: string;
+  /** The stage's name in Productive, used when the app does not know the stage. */
+  stageName: string;
+  /** In dollars before GST. 0 when the deal has no value yet. */
+  value: number;
+  /** The Last contacted field, as YYYY-MM-DD, or null when it is empty. */
+  lastContacted: string | null;
+  nextStep: string;
+  url: string;
+}
+
+export interface DealStage {
+  id: string;
+  label: string;
+  tone: string;
+  kind: "board" | "closed" | "group";
+}
+
+export interface DealsPayload {
+  fetchedAt: string;
+  quietDays: number;
+  stages: DealStage[];
+  deals: DealRow[];
+}
+

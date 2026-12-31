@@ -230,6 +230,42 @@ const budget = ([id, name, co, back, closed, price, worked, budgeted, type, invo
     relationships: { company: { data: { type: "companies", id: co } }, project: { data: proj ? { type: "projects", id: proj } : null } },
   };
 };
+// Sales deals for the Deals screen.
+// [id, title, company id, deal status id, value in dollars, days since last contact (null for never), next step]
+const daysAgo = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+const DEAL_STATUSES = [
+  ["687310", "Initial Discussions"], ["687311", "Real and Progressing"], ["687312", "Stalled/Waiting"], ["687313", "Won Deals"], ["687314", "Lost Deals"],
+  ["712677", "Past Clients"], ["712678", "Marketing Agencies"], ["712680", "Non-marketing Agencies"], ["712675", "Tech Partnership Ideas"], ["712681", "Company Direct"],
+  ["999999", "A stage nobody listed"],
+];
+const dealStatus = ([id, name]) => ({ id, type: "deal_statuses", attributes: { name } });
+const SALES = [
+  ["9201", "Harbourline Hotels - Second phase", "c1", "687310", 0, null, ""],
+  ["9202", "Kestrel Outdoor - Consent audit", "c2", "687310", 4500, 3, "Send the proposal"],
+  ["9203", "Northgate Dental - Dashboards", "c3", "687311", 12000, 20, "Chase the sign-off"],
+  ["9204", "Marlow and Finch - Next 100 hours", "c4", "687313", 0, 40, ""],
+  ["9205", "Ostler Furniture - Server-side tracking", "c5", "687314", 0, null, ""],
+  ["9206", "Brightwater Power - Re-engage past client", "c6", "712677", 0, null, ""],
+  ["9207", "Saltbush Credit - Re-engage past client", "c7", "712677", 0, 30, "Follow up in February"],
+  ["9208", "Pinnacle Physio - Agency partnership", "c8", "712678", 0, 5, ""],
+  ["9209", "Redgum Tours - Direct outreach", "c9", "712681", 0, null, ""],
+  ["9210", "Tilly and Co - Something else", "c10", "999999", 0, 14, ""],
+];
+const sale = ([id, name, co, status, value, days, next], dollars) => {
+  const cf = {};
+  if (days !== null) cf["435069"] = daysAgo(days);
+  if (next) cf["435070"] = next;
+  return {
+    id,
+    type: "deals",
+    attributes: { name, budget: false, revenue: dollars ? value : value * 100, currency: "AUD", custom_fields: Object.keys(cf).length ? cf : null },
+    relationships: { company: { data: { type: "companies", id: co } }, deal_status: { data: { type: "deal_statuses", id: status } } },
+  };
+};
 const SALES_DEAL = { id: "9099", type: "deals", attributes: { name: "A sales deal", budget: false, revenue: 500000, custom_fields: null }, relationships: {} };
 
 function send(res, status, body) {
@@ -258,6 +294,15 @@ http
       const refuse = () => send(res, 400, { errors: [{ status: "400", title: "Invalid filter", detail: "unknown filter" }] });
       if (q.has("filter[type]") && token === "plain") return refuse();
       if (!q.has("filter[type]") && !q.has("filter[stage_type]")) return send(res, 200, { data: [SALES_DEAL], included: [], meta });
+      // Type 1 is sales deals. One budget slips into the list, to check the app drops it.
+      if ((q.get("filter[type]") || q.get("filter[stage_type]")) === "1") {
+        const inc = q.get("include") || "";
+        const included = [
+          ...(inc.includes("company") ? Object.keys(COMPANIES).map(company) : []),
+          ...(inc.includes("deal_status") ? DEAL_STATUSES.map(dealStatus) : []),
+        ];
+        return send(res, 200, { data: [...SALES.map((s) => sale(s, token === "dollars")), budget(BUDGETS[0], token === "dollars")], included, meta });
+      }
       if (q.has("filter[budget_status]") && token === "deaf") return refuse();
       // Like a Productive whose plain list leaves closed budgets out.
       const wantClosed = q.get("filter[budget_status]") === "2";

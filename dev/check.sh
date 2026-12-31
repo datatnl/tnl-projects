@@ -100,6 +100,7 @@ check "the page is told the token was rejected" "token_rejected" "$(curl -s $N -
 check "and not told it is signed out (no redirect loop)" "502" "$(code -b "$JAR" "$APP/api/projects")"
 check "a change says the same" "502" "$(code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d '{"field":"status","value":"514201"}' "$APP/api/projects/101")"
 check "the Finance screen is told the same, not that it is signed out" "502" "$(code -b "$JAR" "$APP/api/finance")"
+check "and so is the Deals screen" "502" "$(code -b "$JAR" "$APP/api/deals")"
 stop_app
 
 echo "Recently done and the panel docs"
@@ -171,10 +172,33 @@ check "each budget links to Productive" "True" "$(fin "B['9001']['url'].endswith
 check "the screen is told how many months to show" "6" "$(fin "d['months']")"
 stop_app
 
+echo "The Deals screen"
+start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=mock APP_PASSWORD="$PW"
+check "deals are refused without a session" "401" "$(code "$APP/api/deals")"
+check "the Deals page sends a signed-out visitor to sign-in" "307" "$(code "$APP/deals")"
+login >/dev/null
+DEALS="$(curl -s $N -b "$JAR" "$APP/api/deals")"
+dl() { printf '%s' "$DEALS" | python3 -I -c "import json,sys
+d=json.load(sys.stdin); D={x['id']:x for x in d['deals']}
+print(eval(sys.argv[1]))" "$1"; }
+check "the Deals page loads when signed in" "200" "$(code -b "$JAR" "$APP/deals")"
+check "every sales deal loads, and the budget in the list is dropped" "10" "$(dl "len(d['deals'])")"
+check "a deal knows its stage" "687311 Real and Progressing" "$(dl "D['9203']['stageId']+' '+D['9203']['stageName']")"
+check "a deal's value is in dollars" "12000" "$(dl "D['9203']['value']")"
+check "last contacted is read as a date" "True" "$(dl "len(D['9203']['lastContacted'])==10")"
+check "a deal never contacted has no date" "None" "$(dl "D['9201']['lastContacted']")"
+check "the next step is read" "Chase the sign-off" "$(dl "D['9203']['nextStep']")"
+check "a deal's client comes from its company" "Northgate Dental" "$(dl "D['9203']['client']")"
+check "each deal links to Productive" "True" "$(dl "D['9203']['url'].endswith('/go/deals/9203')")"
+check "the stages come with the deals, in order" "10 687310 board" "$(dl "str(len(d['stages']))+' '+d['stages'][0]['id']+' '+d['stages'][0]['kind']")"
+check "the quiet limit comes with the deals" "14" "$(dl "d['quietDays']")"
+stop_app
+
 echo "A Productive that refuses the newer budget filter"
 start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=plain APP_PASSWORD="$PW"
 login >/dev/null
 check "budgets still load, by the older filter name" "16" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
+check "deals still load, by the older filter name" "10" "$(curl -s $N -b "$JAR" "$APP/api/deals" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['deals']))")"
 stop_app
 
 echo "A Productive that refuses the closed-budget filter"
@@ -189,6 +213,7 @@ start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=dollars APP_PASSWORD="$
 login >/dev/null
 check "the price is still read in dollars" "7500" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print([b for b in json.load(sys.stdin)['budgets'] if b['id']=='9008'][0]['price'])")"
 check "and so is an invoice amount" "7500" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print([i for i in json.load(sys.stdin)['invoices'] if i['id']=='7107'][0]['amount'])")"
+check "and so is a deal's value" "12000" "$(curl -s $N -b "$JAR" "$APP/api/deals" | python3 -I -c "import json,sys; print([x for x in json.load(sys.stdin)['deals'] if x['id']=='9203'][0]['value'])")"
 stop_app
 
 echo "No token set"
@@ -197,6 +222,7 @@ login >/dev/null
 check "the page is told the token is missing" "not_configured" "$(curl -s $N -b "$JAR" "$APP/api/projects" | field error)"
 check "with status 503" "503" "$(code -b "$JAR" "$APP/api/projects")"
 check "the Finance screen gets 503 too" "503" "$(code -b "$JAR" "$APP/api/finance")"
+check "and the Deals screen" "503" "$(code -b "$JAR" "$APP/api/deals")"
 stop_app
 
 echo "No password set"

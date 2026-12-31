@@ -1,6 +1,6 @@
 # TNL projects
 
-Two screens, read live from Productive, which is the only place anything is stored. **Projects** shows where every Tell No Lies project sits. Click a project for its detail, and changes made there are written to Productive. **Finance** shows what has been invoiced, what is still to invoice and how the hours are running on every budget. It reads only.
+Three screens, read live from Productive, which is the only place anything is stored. **Projects** shows where every Tell No Lies project sits. Click a project for its detail, and changes made there are written to Productive. **Finance** shows what has been invoiced, what is still to invoice and how the hours are running on every budget. **Deals** shows every sales deal and how long it is since each was last contacted. Finance and Deals read only.
 
 ## How it works
 
@@ -67,6 +67,23 @@ How the screen reads a month (the logic is `build()` in `src/components/Finance.
 - **No charge type set** lists open, priced budgets with nothing in Charge type. A budget on an internal project is not listed there, and a budget with no price is left out everywhere.
 
 A budget's price is its budget total, and its hours are its worked and budgeted time. Productive's API sends money as a whole number of cents and time in minutes. As a guard, `moneyDivisor()` in `src/lib/data.ts` compares budget prices with the Xero invoices recorded on them and reads the money as dollars if that is what it turns out to be.
+
+## The Deals screen
+
+`/deals`, reached from the screen switch in the top bar. It reads every sales deal in Productive and writes nothing.
+
+The rule behind it: **a project says where the work stands, and a deal says there is money to chase.** A bid stays a deal until it is won, with no project and no budget before then. A finished project goes to Done, and any upsell becomes a deal in Past Clients.
+
+Productive holds two pipelines, and the screen shows them as two parts:
+
+- **Active Deals** are real opportunities: Initial Discussions, Real and Progressing, Stalled/Waiting, then Won and Lost, which start closed. A deal moves from one stage to the next.
+- **Prospecting** is the list of people to contact: Past Clients, Marketing Agencies, Non-marketing Agencies, Tech Partnership Ideas and Company Direct. Those stages are groups, so a deal stays put until the prospect replies, when it moves across to Active Deals.
+
+Every row shows the client, what the deal is, its next step, how long it is since the last contact, and its value. Within a band, deals never contacted come first, then the longest since contact. A deal with no contact for `DEAL_QUIET_DAYS` (14) is flagged as quiet. Each band opens and closes from its heading.
+
+Two deal custom fields in Productive feed the screen, both filled in outside the app and named in `DEAL_FIELDS` in `src/config/fields.ts`: **Last contacted** (a date) and **Next step** (a short line). Productive's own last-activity date is not used, because any edit to a deal moves it. The stages and their order are `DEAL_STAGES` in the same file. A deal in a stage that is not listed there shows under Other stages.
+
+Deal titles are written as "Client - what it is". The screen takes the client off the front, because the client has its own column.
 
 ## Adding a field
 
