@@ -255,7 +255,10 @@ const SALES = [
   ["9209", "Redgum Tours - Direct outreach", "c9", "712681", 0, null, ""],
   ["9210", "Tilly and Co - Something else", "c10", "999999", 0, 14, ""],
 ];
-const sale = ([id, name, co, status, value, days, next], dollars) => {
+// Where each sales deal sits now. A move from the Deals screen changes it.
+const dealStage = new Map(SALES.map((s) => [s[0], s[3]]));
+const sale = ([id, name, co, first, value, days, next], dollars) => {
+  const status = dealStage.get(id) ?? first;
   const cf = {};
   if (days !== null) cf["435069"] = daysAgo(days);
   if (next) cf["435070"] = next;
@@ -339,6 +342,45 @@ http
       const token = req.headers["x-auth-token"];
       if (token === "deaf") return send(res, 400, { errors: [{ status: "400", title: "Invalid", detail: "not listable" }] });
       return send(res, 200, { data: INVOICES.filter((i) => i[7]).map((i) => attribution(i, token === "dollars")), included: [], meta });
+    }
+    // One deal: read it, or move it to another stage. The stage can arrive as the deal_status_id
+    // attribute or as a deal_status link. Tokens stand for a Productive that behaves differently:
+    //   "plain"   refuses the attribute with a 400 and takes the link
+    //   "deaf"    takes the attribute without moving the deal, takes the link, and never says where the deal is
+    //   "dollars" takes either and never moves the deal
+    // With any token, deal 9209 cannot go to Lost Deals, like a lost stage that needs a reason.
+    const oneDeal = /^\/deals\/(\d+)$/.exec(path);
+    if (oneDeal) {
+      const token = req.headers["x-auth-token"];
+      const s = SALES.find((x) => x[0] === oneDeal[1]);
+      const b = BUDGETS.find((x) => x[0] === oneDeal[1]);
+      if (!s && !b) return send(res, 404, { errors: [{ status: "404", title: "Not found", detail: "no such deal" }] });
+      if (req.method === "GET") return send(res, 200, { data: s ? sale(s, token === "dollars") : budget(b, token === "dollars") });
+      if (req.method === "PATCH") {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        const data = JSON.parse(raw || "{}")?.data || {};
+        const flat = data.attributes?.deal_status_id;
+        const linked = data.relationships?.deal_status?.data?.id;
+        if (!s) return send(res, 422, { errors: [{ status: "422", title: "Deal status", detail: "a budget cannot take a sales stage" }] });
+        if (flat !== undefined && token === "plain") {
+          return send(res, 400, { errors: [{ status: "400", title: "Invalid attribute", detail: "deal_status_id" }] });
+        }
+        const to = String(flat ?? linked ?? "");
+        const takes = token === "dollars" ? false : flat !== undefined ? token !== "deaf" : linked !== undefined;
+        if (takes) {
+          if (!DEAL_STATUSES.some(([id]) => id === to)) {
+            return send(res, 422, { errors: [{ status: "422", title: "Deal status", detail: "must exist" }] });
+          }
+          if (oneDeal[1] === "9209" && to === "687314") {
+            return send(res, 422, { errors: [{ status: "422", title: "Lost reason", detail: "can't be blank" }] });
+          }
+          dealStage.set(oneDeal[1], to);
+        }
+        const out = sale(s, token === "dollars");
+        if (token === "deaf") delete out.relationships.deal_status;
+        return send(res, 200, { data: out });
+      }
     }
     const one = /^\/projects\/(\d+)$/.exec(path);
     if (one && projects.has(one[1])) {

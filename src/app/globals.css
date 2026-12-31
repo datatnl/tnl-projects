@@ -1404,9 +1404,10 @@ a {
   gap: 14px;
   align-content: start;
 }
-/* The stage headings here do not collapse. */
-.deal-head {
-  cursor: default;
+/* A deal can be dropped anywhere in a column, so the whole heading lights up to show the target.
+   There is no line between cards: the order inside a column is not the user's to set. */
+.deals-main .col.is-over .col-head {
+  background: var(--accent-soft);
 }
 /* Days since last contact, at the right-hand end of every card. */
 .deal-age {

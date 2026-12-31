@@ -491,3 +491,55 @@ export async function listDeals(): Promise<RawDeal[]> {
     });
 }
 
+/** Where one deal sits in Productive. `budget` is true when the record is a budget and not a sales deal. */
+export interface RawDealStage {
+  id: string;
+  budget: boolean;
+  statusId: string;
+}
+
+/** A deal's stage, from its deal_status link or, failing that, its deal_status_id. */
+const stageOf = (r: JsonApiResource): string => {
+  const flat = r.attributes?.deal_status_id;
+  return refId(r, "deal_status") || (typeof flat === "number" || (typeof flat === "string" && flat) ? String(flat) : "");
+};
+
+export async function getDealStage(id: string): Promise<RawDealStage> {
+  const r = rowsOf(await request(`/deals/${encodeURIComponent(id)}`))[0];
+  if (!r) throw new ProductiveError(404, "productive_error", "Productive has no deal with that id.");
+  return { id: String(r.id), budget: r.attributes?.budget === true, statusId: stageOf(r) };
+}
+
+/**
+ * Moves a sales deal to another stage and answers with the stage Productive then holds.
+ * Choosing a stage also puts the deal in that stage's pipeline, and a won or lost stage closes it.
+ *
+ * Productive's guide lists the stage as the deal_status_id attribute. That is sent first. If
+ * Productive refuses the request's shape, or takes it and leaves the deal where it was, the
+ * same change is sent as a deal_status link. A deal that still has not moved is an error,
+ * so the screen never shows a move that Productive does not hold.
+ */
+export async function writeDealStage(id: string, statusId: string): Promise<string> {
+  const path = `/deals/${encodeURIComponent(id)}`;
+  const send = async (change: Record<string, unknown>): Promise<string> => {
+    const r = rowsOf(await request(path, { method: "PATCH", body: JSON.stringify({ data: { id, type: "deals", ...change } }) }))[0];
+    // When the answer does not say where the deal is, ask.
+    return (r && stageOf(r)) || (await getDealStage(id)).statusId;
+  };
+  const shapeRefused = (e: unknown) => e instanceof ProductiveError && e.code === "productive_error" && e.status === 400;
+
+  let first: unknown = null;
+  try {
+    if ((await send({ attributes: { deal_status_id: Number(statusId) } })) === statusId) return statusId;
+  } catch (e) {
+    // Any other refusal is Productive's real answer, such as a lost reason it needs.
+    if (!shapeRefused(e)) throw e;
+    first = e;
+  }
+  try {
+    if ((await send({ relationships: { deal_status: { data: { type: "deal_statuses", id: statusId } } } })) === statusId) return statusId;
+  } catch (e) {
+    throw first && shapeRefused(e) ? first : e;
+  }
+  throw new ProductiveError(502, "not_moved", "Productive took the change but left the deal where it was. Move it in Productive instead.");
+}

@@ -1,6 +1,6 @@
 # TNL projects
 
-Three screens, read live from Productive, which is the only place anything is stored. **Projects** shows where every Tell No Lies project sits. Click a project for its detail, and changes made there are written to Productive. **Finance** shows what has been invoiced, what is still to invoice and how the hours are running on every budget. **Deals** shows every sales deal and how long it is since each was last contacted. Finance and Deals read only.
+Three screens, read live from Productive, which is the only place anything is stored. **Projects** shows where every Tell No Lies project sits. Click a project for its detail, and changes made there are written to Productive. **Finance** shows what has been invoiced, what is still to invoice and how the hours are running on every budget. **Deals** shows every sales deal and how long it is since each was last contacted, and a deal can be dragged from one stage to another. Finance reads only. The one thing Deals writes is a deal's stage.
 
 ## How it works
 
@@ -70,7 +70,7 @@ A budget's price is its budget total, and its hours are its worked and budgeted 
 
 ## The Deals screen
 
-`/deals`, reached from the screen switch in the top bar. It reads every sales deal in Productive and writes nothing.
+`/deals`, reached from the screen switch in the top bar. It reads every sales deal in Productive. The one thing it writes is a deal's stage, when a deal is dragged onto another column.
 
 The rule behind it: **a project says where the work stands, and a deal says there is money to chase.** A bid stays a deal until it is won, with no project and no budget before then. A finished project goes to Done, and any upsell becomes a deal in Past Clients.
 
@@ -80,6 +80,14 @@ Productive holds two pipelines, and the screen shows them as two boards, one und
 - **Prospecting** is the list of people to contact: Past Clients, Marketing Agencies, Non-marketing Agencies, Tech Partnership Ideas and Company Direct. Those stages are groups, so a deal stays put until the prospect replies, when it moves across to Active Deals.
 
 Every card is the same size and shows the client, what the deal is (with its value in front when it has one), and days since the last contact: "Never", or a number of days, which turns amber at `DEAL_QUIET_DAYS` (14). Within a stage, deals never contacted come first, then the longest since contact. Four tiles above the boards count active deals, prospects, deals not yet contacted and quiet deals.
+
+**Dragging a deal** onto another column moves it to that stage in Productive. Any column takes a drop, in either board, so a prospect that replies is dragged up from Prospecting to Active Deals, and Productive moves it to that pipeline with the stage. Dropping a deal on Won Deals or Lost Deals closes it in Productive, and dragging it back to an open stage reopens it. Marking a deal won creates nothing else: the budget is still made separately. The card moves at once and is saved straight away. If Productive refuses, for example because a lost stage needs a reason, the card goes back and a message says why. A drag changes the stage only. The order inside a column is never set by hand.
+
+How the save works: `PATCH /api/deals/[id]` with `{ stage }`. It accepts only the stages in `DEAL_STAGES`, and it reads the record first, because a budget is the same kind of record as a sales deal in Productive and must never be moved into a sales stage. `writeDealStage()` in `src/lib/productive.ts` sends the stage as the `deal_status_id` attribute, which is how Productive's guide lists it. If Productive refuses that shape, or takes it and leaves the deal where it was, the same change is sent as a `deal_status` link. A deal that still has not moved is reported as not saved.
+
+**Every column collapses** to a narrow strip with its name running down it, by clicking its name, and a collapsed column still takes a dropped deal. Andrew asked for this because five columns beside the panel were squished on a laptop. Which columns are collapsed is a screen preference kept in the browser (`tnl-projects:deals-collapsed`). Until one is clicked, Won Deals and Lost Deals start collapsed.
+
+Not built: moving a deal by keyboard or on a touch screen. Dragging needs a mouse or trackpad.
 
 Clicking a card fills the **detail panel** on the right, the same fixed pane as on Projects and the same width. It shows the stage, a link to the deal in Productive, last contact, next step, value, and the note kept on the deal in Productive. A note that arrives as HTML is turned into plain lines first. Clicking the open card again clears the panel. Andrew's idea for a later round is to label a deal's emails in Gmail and show them, or a summary of them, in this panel.
 

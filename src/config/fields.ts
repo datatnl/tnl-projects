@@ -174,7 +174,9 @@ export type DealStageKind = "board" | "closed" | "group";
  * Every deal stage in Productive, in the order the Deals screen shows them, by deal status id.
  * "board" stages are the Active Deals pipeline, where a deal moves from one to the next.
  * "closed" stages are won and lost. "group" stages are the Prospecting pipeline, where the
- * stage says who the prospect is and a deal does not move.
+ * stage says who the prospect is.
+ * A deal can be dragged to any stage listed here, and to no other: the list is also what
+ * the write route accepts. The "closed" stages start collapsed on the screen.
  */
 export const DEAL_STAGES: { id: string; label: string; tone: string; kind: DealStageKind }[] = [
   { id: "687310", label: "Initial Discussions", tone: "violet", kind: "board" },

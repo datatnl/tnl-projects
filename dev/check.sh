@@ -195,6 +195,31 @@ check "a deal's client comes from its company" "Northgate Dental" "$(dl "D['9203
 check "each deal links to Productive" "True" "$(dl "D['9203']['url'].endswith('/go/deals/9203')")"
 check "the stages come with the deals, in order" "10 687310 board" "$(dl "str(len(d['stages']))+' '+d['stages'][0]['id']+' '+d['stages'][0]['kind']")"
 check "the quiet limit comes with the deals" "14" "$(dl "d['quietDays']")"
+
+echo "Moving a deal to another stage"
+move() { curl -s $N -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d "$2" "$APP/api/deals/$1"; }
+movecode() { code -b "$JAR" -X PATCH -H 'Content-Type: application/json' -d "$2" "$APP/api/deals/$1"; }
+# The stage the stand-in holds for a deal.
+held() { curl -s $N -H 'X-Auth-Token: mock' "$MOCK/deals/$1" | field data.relationships.deal_status.data.id; }
+check "a move is refused without a session" "401" "$(code -X PATCH -H 'Content-Type: application/json' -d '{"stage":"687311"}' "$APP/api/deals/9201")"
+check "and the deal stays where it was" "687310" "$(held 9201)"
+check "a move answers with the new stage" "687311 Real and Progressing" "$(move 9201 '{"stage":"687311"}' | python3 -I -c "import json,sys; d=json.load(sys.stdin)['deal']; print(d['stageId'], d['stageName'])")"
+check "and Productive holds it" "687311" "$(held 9201)"
+check "the deals list shows the deal in its new stage" "687311" "$(curl -s $N -b "$JAR" "$APP/api/deals" | python3 -I -c "import json,sys; print([x for x in json.load(sys.stdin)['deals'] if x['id']=='9201'][0]['stageId'])")"
+check "a prospect can move across to Active Deals" "687310 687310" "$(move 9206 '{"stage":"687310"}' | field deal.stageId) $(held 9206)"
+check "a deal can be marked won" "687313 687313" "$(move 9201 '{"stage":"687313"}' | field deal.stageId) $(held 9201)"
+check "and reopened by moving it back" "687310 687310" "$(move 9201 '{"stage":"687310"}' | field deal.stageId) $(held 9201)"
+check "a move to the stage a deal is already in is accepted" "200" "$(movecode 9201 '{"stage":"687310"}')"
+move 9206 '{"stage":"712677"}' >/dev/null
+check "a stage the app does not list is refused" "400 712677" "$(movecode 9206 '{"stage":"999999"}') $(held 9206)"
+check "a move with no stage is refused" "400" "$(movecode 9206 '{}')"
+check "a move that cannot be read is refused" "400" "$(movecode 9206 'not json')"
+check "a made-up deal id is refused" "400" "$(movecode abc '{"stage":"687311"}')"
+check "a budget is never moved into a sales stage" "400 That is a budget, not a sales deal." "$(movecode 9001 '{"stage":"687311"}') $(move 9001 '{"stage":"687311"}' | field message)"
+check "a deal Productive does not have answers 404" "404" "$(movecode 9999 '{"stage":"687311"}')"
+REFUSED="$(move 9209 '{"stage":"687314"}')"
+check "a move Productive refuses is passed on with its reason" "422 True" "$(movecode 9209 '{"stage":"687314"}') $(printf '%s' "$REFUSED" | python3 -I -c "import json,sys; print('Lost reason' in json.load(sys.stdin)['message'])")"
+check "and the deal stays where it was" "712681" "$(held 9209)"
 stop_app
 
 echo "A Productive that refuses the newer budget filter"
@@ -202,6 +227,9 @@ start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=plain APP_PASSWORD="$PW
 login >/dev/null
 check "budgets still load, by the older filter name" "16" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
 check "deals still load, by the older filter name" "10" "$(curl -s $N -b "$JAR" "$APP/api/deals" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['deals']))")"
+check "a deal still moves when Productive refuses the stage as an attribute" "687311 687311" "$(move 9201 '{"stage":"687311"}' | field deal.stageId) $(held 9201)"
+check "a refusal that is not about the request's shape is still passed on" "422 712681" "$(movecode 9209 '{"stage":"687314"}') $(held 9209)"
+move 9201 '{"stage":"687310"}' >/dev/null
 stop_app
 
 echo "A Productive that refuses the closed-budget filter"
@@ -209,6 +237,9 @@ start_app PRODUCTIVE_API_BASE=$MOCK PRODUCTIVE_API_TOKEN=deaf APP_PASSWORD="$PW"
 login >/dev/null
 check "the open budgets still load" "11" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print(len(json.load(sys.stdin)['budgets']))")"
 check "invoices still load when their budget links will not, with no budget" "10 0" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(len(d['invoices']), sum(len(i['budgetIds']) for i in d['invoices']))")"
+check "a deal still moves when Productive ignores the attribute and does not say where the deal is" "687311 687311" "$(move 9201 '{"stage":"687311"}' | field deal.stageId) $(held 9201)"
+move 9201 '{"stage":"687310"}' >/dev/null
+check "and moves back" "687310" "$(held 9201)"
 stop_app
 
 echo "A Productive that sends money in dollars"
@@ -217,6 +248,7 @@ login >/dev/null
 check "the price is still read in dollars" "7500" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print([b for b in json.load(sys.stdin)['budgets'] if b['id']=='9008'][0]['price'])")"
 check "and so is an invoice amount" "7500" "$(curl -s $N -b "$JAR" "$APP/api/finance" | python3 -I -c "import json,sys; print([i for i in json.load(sys.stdin)['invoices'] if i['id']=='7107'][0]['amount'])")"
 check "and so is a deal's value" "12000" "$(curl -s $N -b "$JAR" "$APP/api/deals" | python3 -I -c "import json,sys; print([x for x in json.load(sys.stdin)['deals'] if x['id']=='9203'][0]['value'])")"
+check "a move Productive takes but does not make is reported as not saved" "502 not_moved 687310" "$(movecode 9201 '{"stage":"687311"}') $(move 9201 '{"stage":"687311"}' | field error) $(held 9201)"
 stop_app
 
 echo "No token set"
